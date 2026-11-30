@@ -1,30 +1,19 @@
 GlobalVariables:
-  rootdir: data_sets/9.dam_live_parse/WV2030_PU0013_87074-1
+  rootdir: data_sets/9.dam_live_parse
+
+  # Kies één DamLive resultaat op locatie en tijd
+  CombineDamLiveResults:
+    location: PU0013_87074-1_DWP001
+    timestamp: "2024-11-06T08:00:00"
 
 DataAdapter:
-  scenario:
-    type: stages
-    path: scenarios
+  damlive_results:
+    type: damlive_stix
+    path: WV2030_Purmer.Calc
 
-  geometries:
-    type: geometries
-    path: geometries
-
-  soillayers:
-    type: soillayers
-    path: soillayers
-
-  soils:
-    type: soils
-    path: soils.json
-
-  waternets:
-    type: waternets
-    path: waternets
-
-  calculationsettings:
-    type: calculationsettings
-    path: calculationsettings
+  damlive_output:
+    type: xml_timeseries
+    path: WV2030_Purmer.Calc/live.OutputTimeSeries.xml
 
   colors:
     type: csv
@@ -32,12 +21,12 @@ DataAdapter:
 
   merge_soil:
     type: csv
-    path: merged_soil.csv
+    path: hidden_merged_soil.csv
 
   merge_waternet:
     type: csv
-    path: merged_waternet.csv
+    path: hidden_merged_waternet.csv
 
   merge_calculations:
     type: csv
-    path: merged_calculations.csv
+    path: hidden_merged_calculations.csv

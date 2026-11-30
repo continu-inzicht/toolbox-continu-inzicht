@@ -14,6 +14,8 @@ Hiermee kan de toolbox zelf damlive op de juiste manier aanroepen.  Meer informa
 
 #### Installeren
 
+Installeer de toolbox met de optionele dependency `dam_live`: `pip install toolbox-continu-inzicht[dam_live]`. Hiermee wordt ook [GEOLib](https://deltares.github.io/GEOLib/) geïnstalleerd, waarmee de toolbox de `.stix` uitvoer van DamLive inleest.
+
 Verifieer of DamLive juist is geïnstalleerd: `...\DamLive.exe --help`.
 
 
@@ -37,9 +39,9 @@ Deze opzet is getest met DamLive versie `26.1.0.7015`.
 
 Om DamLive te gebruiken moet een `{project_naam}.damx` bestand beschikbaar zijn, dit is uitvoer van een [`Dam stabiliteit`](https://publicwiki.deltares.nl/spaces/DAM/pages/166462239/Aanmaken+DAM+Live+project) berekening. Ook moet een map met de stix bestanden: `{project_naam}.geometries2D` waar in het `.damx` bestand naar wordt verwezen. Deze moeten beide in de `root_dir` staan. De projectnaam moet meegeven worden in de opties van de configuraties, in het configuratie voorbeeld is `project_naam`:  `WV2030_Purmer`.  De logging van `DamLive.exe` kan worden terug gegeven aan de gebruiker, dit is in het voorbeeld terug te vinden.
 
-Om DamLive te runnen moeten twee data adapters worden doorgegeven: grondwaterstanden en parameters. De waterstanden moeten voldoen aan het schema voor belastingen, zie ook de module over[belastingen](modules\belastingen.qmd). De parameters zijn specifiek voor DamLive, deze moet bevatten `parameter_names` en `parameter_values`. Bij het voorbeeld staan twee smaken: Bishop en UpliftVan, deze zijn vanuit DamLive xml bestanden, maar zijn in de Toolbox Continu Inzicht csv bestanden. In de csv bestanden in het scheidingsteken`_`, waarbij `<CalculationModules><StabilityInside>` opgeslagen wordt de parameter naam: `CalculationModules_StabilityInside`.
+Om DamLive te runnen moeten twee data adapters worden doorgegeven: grondwaterstanden en parameters. De waterstanden moeten voldoen aan het schema voor belastingen, zie ook de module over [belastingen](belastingen.qmd). De parameters zijn specifiek voor DamLive, deze moet bevatten `parameter_names` en `parameter_values`. Bij het voorbeeld staan twee smaken: Bishop en UpliftVan, deze zijn vanuit DamLive xml bestanden, maar zijn in de Toolbox Continu Inzicht csv bestanden. In de csv bestanden in het scheidingsteken`_`, waarbij `<CalculationModules><StabilityInside>` opgeslagen wordt de parameter naam: `CalculationModules_StabilityInside`.
 
-De uitvoer van de berekening zijn `.stix` bestanden, deze kunnen met `UpdateDamLive.unzip_damlive_results` uitgepakt worden naar een verzameling van `.json` bestanden. De json bestanden vormen de input voor de functie `CombineDamLiveResults` hieronder beschreven.
+DamLive schrijft de uitvoer in de map `{project_naam}.Calc` in de `root_dir`. De stabiliteitsfactoren en glijcirkels per locatie en tijdstap staan in de FEWS XML uitvoer, die de toolbox naar de opgegeven output schrijft (in het voorbeeld `output_file`). Daarnaast schrijft DamLive per locatie en tijdstap een `.stix` bestand met de schematisatie. Deze `.stix` bestanden vormen de input voor `CombineDamLiveResults`, hieronder beschreven.
 
 ::: {.panel-tabset}
 ## Configuratie
@@ -89,14 +91,20 @@ update_dam_live.data_adapter.init_logging(re_initialize=True)
 update_dam_live.run(
     input=["waterstanden_xml_uur", "parameters_bishop_csv"], output="output_file"
 )
-
-update_dam_live.unzip_damlive_results()
 ```
 :::
 
 ### Verwerken output
 
-Met de uitgepakte `.stix` bestanden zijn een verzameling van json bestanden. Deze kunnen met de functie `CombineDamLiveResults` gecombineerd worden tot 3 tabellen. Als de `root_dir` goed staat naar de uitgepakte stix map, dan is de onderstaande configuratie voldoende. Een uitzondering is het kleuren schema, deze kan een map hoger dan de stix bestanden worden geplaatst. Hier kan een mapping worden gemaakt met de kollomen: `type`,`name`,`color`, om het figuur weer te geven.
+De `.stix` bestanden van DamLive worden ingelezen met het data adapter type `damlive_stix`. Dit type verwijst naar één `.stix` bestand of naar een map: in een map worden alle `*_result.stix` bestanden gezocht, ook in submappen. Zo kan direct naar de map `{project_naam}.Calc` van DamLive worden verwezen.
+
+Het resultaat is een `StixCollection`: per bestandsnaam (zonder extensie) een `StixFile` met de schematisatie als [GEOLib](https://deltares.github.io/GEOLib/) objecten. Uit de bestandsnaam van DamLive worden `location`, `step`, `calculation_model` (Bishop of UpliftVan) en `timestamp` gehaald. `timestamp` is het rekenmoment zoals in de bestandsnaam, zonder tijdzone. De toolbox schrijft de invoer voor DamLive altijd in UTC+1 (`<timeZone>1.0</timeZone>`), en DamLive gebruikt die tijdzone voor de bestandsnamen en de FEWS XML uitvoer. Het rekenmoment is dus in UTC+1. Voor bestanden die de naamgeving van DamLive niet volgen zijn deze velden leeg.
+
+::: {.callout-warning}
+Een DamLive "result" `.stix` bevat geen rekenresultaten, alleen de schematisatie en de glijcirkel. De stabiliteitsfactoren staan in de FEWS XML uitvoer van DamLive, zie [Configuratie](#configuratie).
+:::
+
+De functie `CombineDamLiveResults` voegt de onderdelen van één `.stix` bestand samen tot 3 tabellen: per stage de grondlagen met hun grondsoort, de waterspanningslijnen en de rekeninstellingen met de glijcirkel. Bevat de input meerdere bestanden, dan wordt er één gekozen met de opties `location` en `timestamp` onder `CombineDamLiveResults` in de `GlobalVariables`. Heeft een locatie op hetzelfde moment zowel een Bishop als een UpliftVan resultaat, geef dan ook `calculation_model` op. Voor het figuur is een kleurenschema nodig: een tabel met de kolommen `type`,`name`,`color`.
 Deze tabellen kunnen direct worden gevisualiseerd met `CombineDamLiveResults.plot_stage` of opgeslagen en later worden getoond.
 Een voorbeeld hier van is het volgende figuur:
 ![Figuur van een damlive resultaat](../assets/damlive_plot.png)
@@ -105,36 +113,20 @@ Een voorbeeld hier van is het volgende figuur:
 ## Configuratie
 ```yaml
 GlobalVariables:
-  rootdir: "data_sets/unpacked_stix_file"
+  rootdir: "data_sets"
+
+  CombineDamLiveResults:
+    location: "PU0013_87074-1_DWP001"
+    timestamp: "2024-11-06T08:00:00"
 
 DataAdapter:
-  scenario:
-    type: stages
-    path: scenarios
-
-  geometries:
-    type: geometries
-    path: geometries
-
-  soillayers:
-    type: soillayers
-    path: soillayers
-
-  soils:
-    type: soils
-    path: soils.json
-
-  waternets:
-    type: waternets
-    path: waternets
-
-  calculationsettings:
-    type: calculationsettings
-    path: calculationsettings
+  damlive_results:
+    type: damlive_stix
+    path: WV2030_Purmer.Calc
 
   colors:
     type: csv
-    relative_file: data_sets/colors.csv
+    path: colors.csv
 
   merge_soil:
     type: csv
@@ -160,22 +152,14 @@ data_adapter = DataAdapter(config=config)
 combine_damlive_results = CombineDamLiveResults(data_adapter=data_adapter)
 
 combine_damlive_results.run(
-    input=[
-        "scenario",
-        "geometries",
-        "soils",
-        "soillayers",
-        "waternets",
-        "calculationsettings",
-        "colors",
-    ],
+    input=["damlive_results", "colors"],
     output=["merge_soil", "merge_waternet", "merge_calculations"],
 )
 
 # optioneel
-stage_id = list(combine_damlive_results.df_merged_soils.stage_id.unique())
+stage_id = combine_damlive_results.df_merged_soils["stage_id"].iloc[0]
 fig, ax = combine_damlive_results.plot_stage(
-    stage_id=int(stage_id[0]),
+    stage_id=stage_id,
     xlim=(0, 65),
     ylim=(-15, 6),
 )

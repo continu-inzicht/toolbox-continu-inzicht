@@ -207,7 +207,19 @@ Bug fix in `LoadsToMoments` class.
 
 `CombineDamLiveResults` leest DamLive resultaten nu direct uit `.stix` bestanden.
 
-Daarbij zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus de tabellen voor DamLive resultaten zijn gelijk aan die van de vorige versie. De fouten waren:
+##### 'Breaking changes'
+
+De `.stix` bestanden van DamLive worden niet meer uitgepakt. `UpdateDamLive.unzip_damlive_results` en de zes data adapter types voor de uitgepakte `.json` bestanden (`stages`, `geometries`, `soillayers`, `soils`, `waternets` en `calculationsettings`) zijn verwijderd. Pas bestaande configuraties als volgt aan:
+
+- Vervang de zes data adapters door één data adapter van type `damlive_stix`, die naar de map `{project_naam}.Calc` of naar één `.stix` bestand verwijst.
+- Verwijder de aanroep van `unzip_damlive_results` en het aanpassen van `rootdir` per resultaat. Kies een resultaat met de opties `location` en `timestamp` onder `CombineDamLiveResults` in de `GlobalVariables`.
+- Geef `CombineDamLiveResults.run` als input de `.stix` data adapter en het kleurenschema, in plaats van de zes data adapters en het kleurenschema.
+
+Zie de [DamLive](../modules/damlive.qmd) pagina voor een voorbeeld.
+
+##### Gecorrigeerd
+
+Er zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus de tabellen voor DamLive resultaten zijn gelijk aan die van de vorige versie. De fouten waren:
 
 - Stages werden in de grondlagen- en waterspanningstabel herhaald voor elke berekening in het scenario.
 - De grondsoort van een laag werd gezocht op alleen het laag-ID, in de soil-layer collections van alle stages in plaats van die van de eigen stage. Dit gaf alleen een andere uitkomst als twee stages hetzelfde laag-ID gebruiken.

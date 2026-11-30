@@ -13,6 +13,8 @@ soil,K_Walcheren_siltig,#F4A460
 water,Phreatic line (PL 1),#1E90FF
 water,Headline 3 (PL 3),#FF4500
 water,Headline 4 (PL 4),#FF8C00
+water,Head line 3 (PL 3),#FF4500
+water,Head line 4 (PL 4),#FF8C00
 water,Waternet line phreatic line,#00BFFF
 water,Waternet line lower aquifer,#00FF7F
 water,Waternet line in-between aquifer top (1),#8A2BE2
