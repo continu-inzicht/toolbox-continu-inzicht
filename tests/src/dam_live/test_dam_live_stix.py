@@ -27,7 +27,7 @@ def load(rootdir: Path, path: Path | str) -> StixCollection:
         config_path=Path(__file__).parent
         / "data_sets"
         / "run_damlive"
-        / "test_combine_damlive.yaml"
+        / "test_damlive_stix_to_tables.yaml"
     )
     config.lees_config()
     config.global_variables["rootdir"] = rootdir
@@ -102,6 +102,21 @@ def test_single_input_profile_loads_without_damlive_metadata(run_damlive_dir):
     for _, stage in stix.stages():
         assert stix.geometry_of(stage).Layers
         assert stix.waternet_of(stage).Id == stage.WaternetId
+
+
+def test_paths_are_absolute_with_a_relative_rootdir(run_damlive_dir, monkeypatch):
+    """A `StixFile.path` can be passed on as `path` again, also with a relative rootdir.
+
+    The docs notebooks use a relative `rootdir`; a relative `StixFile.path` would get
+    the `rootdir` in front of it a second time.
+    """
+    monkeypatch.chdir(run_damlive_dir.parent)
+    collection = load(Path(run_damlive_dir.name), CALC)
+
+    for name in collection:
+        stix_path = collection[name].path
+        assert stix_path.is_absolute()
+        assert len(load(Path(run_damlive_dir.name), stix_path)) == 1
 
 
 def test_select_picks_one_file_by_location_and_time(run_damlive_dir):

@@ -62,17 +62,23 @@ MERGED_CALCULATIONS_COLUMNS = STAGE_COLUMNS + [
 
 
 @dataclass(config={"arbitrary_types_allowed": True})
-class CombineDamLiveResults(ToolboxBase):
+class DamLiveStixToTables(ToolboxBase):
     """
     Zet één D-Stability `.stix` bestand, zoals een DamLive resultaat, om naar tabellen
     met grondlagen, waterspanningslijnen en glijcirkels, en plot een stage.
+
+    Een DamLive "result" `.stix` bevat alleen de schematisatie en de glijcirkel, geen
+    rekenresultaten. De stabiliteitsfactoren staan in de uitvoer van DamLive en zijn te
+    koppelen op `StixFile.location` en `StixFile.timestamp` (zie de DamLive
+    documentatie). Voor alle `.stix` bestanden van een DamLive berekening tegelijk is
+    er `DamLiveStixToTablesMultiple`.
 
     Attributes
     ----------
     data_adapter: DataAdapter
         Data adapter voor in- en output
     stix: StixFile | None
-        Het gekozen `.stix` bestand
+        Het `.stix` bestand
     df_merged_soils: pd.DataFrame | None
         Grondlagen per stage, met de punten en de grondsoort van elke laag
     df_merged_waternet: pd.DataFrame | None
@@ -99,18 +105,15 @@ class CombineDamLiveResults(ToolboxBase):
 
     def run(self, input: list[str], output: list[str]) -> None:
         """
-        Leest een `.stix` bestand via de DataAdapter, bouwt de tabellen en schrijft
+        Leest één `.stix` bestand via de DataAdapter, bouwt de tabellen en schrijft
         deze naar de opgegeven outputs.
-
-        Bevat de input meerdere `.stix` bestanden, dan wordt er één gekozen met de
-        opties `location` en `timestamp`, en eventueel `calculation_model`, onder
-        `CombineDamLiveResults` in de GlobalVariables.
 
         Parameters
         ----------
         input: list[str]
             Namen van DataAdapter-inputs: [stix, colors]. `stix` is van type
-            `damlive_stix`, `colors` een tabel met de kolommen type, name en color.
+            `damlive_stix` en wijst naar één `.stix` bestand, `colors` is een tabel
+            met de kolommen type, name en color.
         output: list[str]
             Namen van DataAdapter-outputs: [merged_soils, merged_waternet,
             merged_calculations], optioneel gevolgd door [damlive_soil,
@@ -119,35 +122,20 @@ class CombineDamLiveResults(ToolboxBase):
         Raises
         ------
         UserWarning
-            Als de stix-input niet van type `damlive_stix` is, of als geen of meerdere
-            bestanden bij de opties passen.
+            Als de stix-input niet van type `damlive_stix` is, of meer dan één
+            `.stix` bestand bevat.
         """
-        stix_files = self.data_adapter.input(input[0])
-        if not isinstance(stix_files, StixCollection):
+        stix_files = _read_stix_input(self.data_adapter, input[0])
+        if len(stix_files) > 1:
             raise UserWarning(
-                f"Input '{input[0]}' moet van type `damlive_stix` zijn, "
-                f"niet {type(stix_files).__name__}"
+                f"Input '{input[0]}' bevat {len(stix_files)} stix-bestanden, "
+                "`DamLiveStixToTables` verwerkt er één. Laat `path` naar één `.stix` "
+                "bestand wijzen, of gebruik `DamLiveStixToTablesMultiple` voor een "
+                "hele map."
             )
-        global_variables = self.data_adapter.config.global_variables
-        options = global_variables.get("CombineDamLiveResults", {})
-        self.stix = self.select_stix(stix_files, options)
-
-        self.df_merged_soils = self.merge_geometries_soils()
-        self.df_merged_waternet = self.merge_waternet()
-        self.df_merged_calculations = self.merge_calculationsettings()
-
+        self.stix = stix_files[next(iter(stix_files))]
         self.df_colors = self.data_adapter.input(input[1])
-        self.soil_color_map = (
-            self.df_colors[self.df_colors["type"] == "soil"]
-            .set_index("name")["color"]
-            .to_dict()
-        )
-
-        self.water_color_map = (
-            self.df_colors[self.df_colors["type"] == "water"]
-            .set_index("name")["color"]
-            .to_dict()
-        )
+        self.build_tables()
 
         self.data_adapter.output(output[0], self.df_merged_soils)
         self.data_adapter.output(output[1], self.df_merged_waternet)
@@ -156,43 +144,25 @@ class CombineDamLiveResults(ToolboxBase):
             self.data_adapter.output(output[3], self.create_df_damlive_soil())
             self.data_adapter.output(output[4], self.create_df_damlive_soil_color())
 
-    @staticmethod
-    def select_stix(stix_files: StixCollection, options: dict) -> StixFile:
+    def build_tables(self) -> None:
         """
-        Kies het `.stix` bestand: met `location` en `timestamp`, en eventueel
-        `calculation_model`, uit de opties, of zonder opties het enige bestand.
-
-        Parameters
-        ----------
-        stix_files: StixCollection
-            De ingelezen `.stix` bestanden
-        options: dict
-            Opties van `CombineDamLiveResults` uit de GlobalVariables
-
-        Returns
-        -------
-        StixFile
-            Het gekozen `.stix` bestand
-
-        Raises
-        ------
-        UserWarning
-            Als geen of meerdere bestanden passen.
+        Bouwt de tabellen en kleurenkaarten uit `stix` en `df_colors`, zonder in- of
+        uitvoer. `DamLiveStixToTablesMultiple` gebruikt dit per `.stix` bestand, zodat
+        de outputs maar één keer worden geschreven.
         """
-        if "location" in options or "timestamp" in options:
-            try:
-                return stix_files.select(
-                    options.get("location"),
-                    options.get("timestamp"),
-                    options.get("calculation_model"),
-                )
-            except KeyError as e:
-                raise UserWarning(e.args[0]) from e
-        if len(stix_files) == 1:
-            return stix_files[next(iter(stix_files))]
-        raise UserWarning(
-            f"De input bevat {len(stix_files)} stix-bestanden; kies er één met "
-            "`location` en `timestamp` onder `CombineDamLiveResults` in de GlobalVariables"
+        self.df_merged_soils = self.merge_geometries_soils()
+        self.df_merged_waternet = self.merge_waternet()
+        self.df_merged_calculations = self.merge_calculationsettings()
+
+        self.soil_color_map = (
+            self.df_colors[self.df_colors["type"] == "soil"]
+            .set_index("name")["color"]
+            .to_dict()
+        )
+        self.water_color_map = (
+            self.df_colors[self.df_colors["type"] == "water"]
+            .set_index("name")["color"]
+            .to_dict()
         )
 
     def merge_calculationsettings(self) -> pd.DataFrame:
@@ -651,6 +621,150 @@ class CombineDamLiveResults(ToolboxBase):
             df_color["b"] = df_color["b"].astype("int64")
 
         return df_color
+
+
+@dataclass(config={"arbitrary_types_allowed": True})
+class DamLiveStixToTablesMultiple(ToolboxBase):
+    """
+    Zet alle `.stix` bestanden van een DamLive berekening, zoals de map
+    `{project_naam}.Calc`, in één keer om naar tabellen.
+
+    Werkt zoals de andere `*Multiple` modules: per `.stix` bestand bouwt
+    `DamLiveStixToTables` de tabellen, die hier onder elkaar worden gezet. Elke rij
+    begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (de
+    bestandsnaam zonder extensie) en `location`, `timestamp`, `step` en
+    `calculation_model` uit de DamLive naamgeving. Die kolommen zijn nodig omdat
+    elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en
+    berekeningen. Om één resultaat te plotten, gebruik `DamLiveStixToTables` op dat
+    bestand.
+
+    Attributes
+    ----------
+    data_adapter: DataAdapter
+        Data adapter voor in- en output
+    df_merged_soils: pd.DataFrame | None
+        Grondlagen per bestand en stage
+    df_merged_waternet: pd.DataFrame | None
+        Punten van de stijghoogte- en referentielijnen per bestand en stage
+    df_merged_calculations: pd.DataFrame | None
+        Rekeninstellingen per bestand en stage, één rij per glijcirkel
+    df_colors: pd.DataFrame | None
+        Kleuren per grondsoort en waterlijn
+    """
+
+    data_adapter: DataAdapter
+
+    df_merged_soils: pd.DataFrame | None = None
+    df_merged_waternet: pd.DataFrame | None = None
+    df_merged_calculations: pd.DataFrame | None = None
+    df_colors: pd.DataFrame | None = None
+
+    def run(self, input: list[str], output: list[str]) -> None:
+        """
+        Leest de `.stix` bestanden via de DataAdapter, bouwt per bestand de tabellen,
+        zet ze onder elkaar en schrijft ze één keer naar de opgegeven outputs.
+
+        Parameters
+        ----------
+        input: list[str]
+            Namen van DataAdapter-inputs: [stix, colors]. `stix` is van type
+            `damlive_stix` en wijst naar een map of naar één `.stix` bestand,
+            `colors` is een tabel met de kolommen type, name en color.
+        output: list[str]
+            Namen van DataAdapter-outputs: [merged_soils, merged_waternet,
+            merged_calculations], optioneel gevolgd door [damlive_soil,
+            damlive_soil_color].
+
+        Notes
+        -----
+        De tabel voor `data_damlive_soil` krijgt geen extra kolommen: de database
+        tabel heeft een vast schema. Per bestand onderscheiden `datetime` en
+        `measuringstationid` de rijen al. De kleurentabel hangt alleen van `colors`
+        af en wordt één keer gemaakt.
+        """
+        stix_files = _read_stix_input(self.data_adapter, input[0])
+        self.df_colors = self.data_adapter.input(input[1])
+        write_database_tables = len(output) > 3
+
+        soils = []
+        waternets = []
+        calculations = []
+        damlive_soils = []
+        for name in stix_files:
+            # The input has read every file already; build the tables without the
+            # single module's own input and output.
+            tables = DamLiveStixToTables(
+                data_adapter=self.data_adapter,
+                stix=stix_files[name],
+                df_colors=self.df_colors,
+            )
+            tables.build_tables()
+            # which file each row comes from: the internal IDs repeat across files
+            identifying = {
+                "stix_name": name,
+                "location": tables.stix.location,
+                "timestamp": tables.stix.timestamp,
+                "step": tables.stix.step,
+                "calculation_model": tables.stix.calculation_model,
+            }
+            soils.append(_prepend(tables.df_merged_soils, identifying))
+            waternets.append(_prepend(tables.df_merged_waternet, identifying))
+            calculations.append(_prepend(tables.df_merged_calculations, identifying))
+            if write_database_tables:
+                damlive_soils.append(tables.create_df_damlive_soil())
+
+        self.df_merged_soils = pd.concat(soils, ignore_index=True)
+        self.df_merged_waternet = pd.concat(waternets, ignore_index=True)
+        self.df_merged_calculations = pd.concat(calculations, ignore_index=True)
+
+        self.data_adapter.output(output[0], self.df_merged_soils)
+        self.data_adapter.output(output[1], self.df_merged_waternet)
+        self.data_adapter.output(output[2], self.df_merged_calculations)
+        if write_database_tables:
+            df_damlive_soil = pd.concat(damlive_soils, ignore_index=True)
+            df_damlive_soil_color = DamLiveStixToTables(
+                data_adapter=self.data_adapter, df_colors=self.df_colors
+            ).create_df_damlive_soil_color()
+            self.data_adapter.output(output[3], df_damlive_soil)
+            self.data_adapter.output(output[4], df_damlive_soil_color)
+
+
+def _read_stix_input(data_adapter: DataAdapter, input_name: str) -> StixCollection:
+    """
+    Leest een input van type `damlive_stix`.
+
+    Parameters
+    ----------
+    data_adapter: DataAdapter
+        Data adapter met de input
+    input_name: str
+        Naam van de DataAdapter-input
+
+    Returns
+    -------
+    StixCollection
+        De ingelezen `.stix` bestanden
+
+    Raises
+    ------
+    UserWarning
+        Als de input niet van type `damlive_stix` is.
+    """
+    stix_files = data_adapter.input(input_name)
+    if not isinstance(stix_files, StixCollection):
+        raise UserWarning(
+            f"Input '{input_name}' moet van type `damlive_stix` zijn, "
+            f"niet {type(stix_files).__name__}"
+        )
+    return stix_files
+
+
+def _prepend(df: pd.DataFrame, columns: dict) -> pd.DataFrame:
+    """Een kopie van `df` met `columns` als eerste kolommen, dezelfde waarde per rij."""
+    df = df.copy()
+    for position, (column, value) in enumerate(columns.items()):
+        df.insert(position, column, value)
+    return df
 
 
 # TODO verplaats naar utils

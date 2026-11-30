@@ -205,15 +205,16 @@ Bug fix in `LoadsToMoments` class.
 
 #### DamLive
 
-`CombineDamLiveResults` leest DamLive resultaten nu direct uit `.stix` bestanden.
+`CombineDamLiveResults` heet nu `DamLiveStixToTables` en leest DamLive resultaten direct uit `.stix` bestanden. Nieuw is `DamLiveStixToTablesMultiple`, dat alle `.stix` bestanden van een berekening in één keer omzet naar tabellen.
 
 ##### 'Breaking changes'
 
-De `.stix` bestanden van DamLive worden niet meer uitgepakt. `UpdateDamLive.unzip_damlive_results` en de zes data adapter types voor de uitgepakte `.json` bestanden (`stages`, `geometries`, `soillayers`, `soils`, `waternets` en `calculationsettings`) zijn verwijderd. Pas bestaande configuraties als volgt aan:
+De `.stix` bestanden van DamLive worden niet meer uitgepakt. `UpdateDamLive.unzip_damlive_results` en de zes data adapter types voor de uitgepakte `.json` bestanden (`stages`, `geometries`, `soillayers`, `soils`, `waternets` en `calculationsettings`) zijn verwijderd. `CombineDamLiveResults` heet nu `DamLiveStixToTables`; de oude naam bestaat niet meer. Pas bestaande configuraties en code als volgt aan:
 
-- Vervang de zes data adapters door één data adapter van type `damlive_stix`, die naar de map `{project_naam}.Calc` of naar één `.stix` bestand verwijst.
-- Verwijder de aanroep van `unzip_damlive_results` en het aanpassen van `rootdir` per resultaat. Kies een resultaat met de opties `location` en `timestamp` onder `CombineDamLiveResults` in de `GlobalVariables`.
-- Geef `CombineDamLiveResults.run` als input de `.stix` data adapter en het kleurenschema, in plaats van de zes data adapters en het kleurenschema.
+- Vervang `CombineDamLiveResults` door `DamLiveStixToTables`.
+- Vervang de zes data adapters door één data adapter van type `damlive_stix`, die naar één `.stix` bestand verwijst. Gebruik `DamLiveStixToTablesMultiple` met de map `{project_naam}.Calc` om alle resultaten van een berekening in één keer te verwerken.
+- Verwijder de aanroep van `unzip_damlive_results` en het aanpassen van `rootdir` per resultaat.
+- Geef `DamLiveStixToTables.run` als input de `.stix` data adapter en het kleurenschema, in plaats van de zes data adapters en het kleurenschema.
 
 Zie de [DamLive](../modules/damlive.qmd) pagina voor een voorbeeld.
 

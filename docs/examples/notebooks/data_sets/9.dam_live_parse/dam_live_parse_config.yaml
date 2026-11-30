@@ -1,11 +1,6 @@
 GlobalVariables:
   rootdir: data_sets/9.dam_live_parse
 
-  # Kies één DamLive resultaat op locatie en tijd
-  CombineDamLiveResults:
-    location: PU0013_87074-1_DWP001
-    timestamp: "2024-11-06T08:00:00"
-
 DataAdapter:
   damlive_results:
     type: damlive_stix
@@ -19,6 +14,20 @@ DataAdapter:
     type: csv
     path: colors.csv
 
+  # DamLiveStixToTablesMultiple: alle resultaten
+  all_soil:
+    type: csv
+    path: hidden_all_soil.csv
+
+  all_waternet:
+    type: csv
+    path: hidden_all_waternet.csv
+
+  all_calculations:
+    type: csv
+    path: hidden_all_calculations.csv
+
+  # DamLiveStixToTables: één resultaat
   merge_soil:
     type: csv
     path: hidden_merged_soil.csv

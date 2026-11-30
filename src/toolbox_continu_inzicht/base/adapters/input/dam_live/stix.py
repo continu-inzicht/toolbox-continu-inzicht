@@ -310,7 +310,10 @@ def input_damlive_stix(input_config: dict) -> StixCollection:
     Volgt een bestand in een map de DamLive naamgeving niet, dan geeft de functie een
     waarschuwing (`UserWarning`): locatie en tijd zijn dan onbekend.
     """
-    path = Path(input_config["abs_path"])
+    # `abs_path` is relative to the working directory when `rootdir` is relative;
+    # resolve it so `StixFile.path` can be passed on as `path` without `rootdir`
+    # being added again.
+    path = Path(input_config["abs_path"]).resolve()
     if path.is_file():
         paths = [path]
     elif path.is_dir():
