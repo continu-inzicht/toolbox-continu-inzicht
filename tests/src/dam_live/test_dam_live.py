@@ -7,11 +7,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+from geolib.geometry.one import Point
+from geolib.models.dstability import DStabilityModel
+from geolib.models.dstability.analysis import (
+    DStabilityBishopAnalysisMethod,
+    DStabilityCircle,
+    DStabilityUpliftVanAnalysisMethod,
+)
 
 from damlive_oracle import expected_soil_color, expected_tables
 from toolbox_continu_inzicht.base.config import Config
 from toolbox_continu_inzicht.base.data_adapter import DataAdapter
-from toolbox_continu_inzicht.dam_live.combine_results import CombineDamLiveResults
+from toolbox_continu_inzicht.dam_live.combine_results import (
+    MERGED_CALCULATIONS_COLUMNS,
+    CombineDamLiveResults,
+)
 
 CALC = "WV2030_Purmer.Calc_tests_sets"
 OUTPUTS = [
@@ -163,3 +173,121 @@ def test_plot_stage_draws_soils_waterlines_and_slip_surface(
     upliftvan = combine_results.stix.calculation_model == "UpliftVan"
     assert len(slip_lines) == (3 if upliftvan else 1)
     plt.close(fig)
+
+
+# Soil codes from GEOLib's default soil collection
+CLAY = "H_Aa_ht_new"
+SAND = "H_Rk_k_shallow"
+
+
+def add_layers(model: DStabilityModel, top_soil: str, bottom_soil: str, head: float):
+    """Two layers and a phreatic line at `head` in the model's current stage."""
+    model.add_layer(
+        [Point(x=0, z=0), Point(x=50, z=0), Point(x=50, z=-5), Point(x=0, z=-5)],
+        top_soil,
+        label="top",
+    )
+    model.add_layer(
+        [Point(x=0, z=-5), Point(x=50, z=-5), Point(x=50, z=-10), Point(x=0, z=-10)],
+        bottom_soil,
+        label="bottom",
+    )
+    model.add_head_line(
+        [Point(x=0, z=head), Point(x=50, z=head)], label="PL1", is_phreatic_line=True
+    )
+
+
+def test_several_stages_and_calculations(run_damlive_dir, tmp_path):
+    """A model with two stages and two calculations gives one row per layer per stage.
+
+    The model has two stages with swapped soils (clay on sand, then sand on clay) and
+    a different phreatic level, plus a Bishop and an UpliftVan calculation. Expected:
+    4 soil rows (2 stages x 2 layers, not multiplied by the 2 calculations), each
+    layer with the soil of its own stage, each stage with its own phreatic line, and
+    per stage 3 calculation rows (1 Bishop circle and 2 UpliftVan circles) linked to
+    the right calculation settings.
+    """
+    model = DStabilityModel()
+    add_layers(model, CLAY, SAND, head=-1)
+    model.add_stage(label="Stage 2")
+    add_layers(model, SAND, CLAY, head=-2)
+
+    # Two calculations in the scenario: Bishop (one circle) and UpliftVan (two)
+    model.set_model(
+        DStabilityBishopAnalysisMethod(
+            circle=DStabilityCircle(center=Point(x=25, z=5), radius=10)
+        )
+    )
+    model.add_calculation(label="UpliftVan")
+    model.set_model(
+        DStabilityUpliftVanAnalysisMethod(
+            first_circle=DStabilityCircle(center=Point(x=20, z=5), radius=10),
+            second_circle_center=Point(x=30, z=5),
+        )
+    )
+    stix = tmp_path / "two_stages.stix"
+    model.serialize(stix)
+
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    data_adapter.set_global_variable("CombineDamLiveResults", {})
+    combine_results = combine(data_adapter, stix)
+
+    # one set of soil polygons per stage, each layer with the soil of its own stage
+    soils = combine_results.df_merged_soils
+    soil_per_layer = {}
+    for _, row in soils.iterrows():
+        soil_per_layer[(row["stage_label"], row["layer_label"])] = row["code"]
+    assert len(soils) == 4
+    assert soil_per_layer == {
+        ("Stage 1", "top"): CLAY,
+        ("Stage 1", "bottom"): SAND,
+        ("Stage 2", "top"): SAND,
+        ("Stage 2", "bottom"): CLAY,
+    }
+
+    # each stage has its own waternet
+    waternet = combine_results.df_merged_waternet
+    head_per_stage = {}
+    for stage_label, df_stage in waternet.groupby("stage_label"):
+        head_per_stage[stage_label] = sorted(set(df_stage["z"]))
+    assert head_per_stage == {"Stage 1": [-1.0], "Stage 2": [-2.0]}
+
+    # per stage every calculation of the scenario, one row per circle
+    settings_id = {}
+    for calculation in combine_results.stix.scenarios[0].Calculations:
+        settings = combine_results.stix.settings_of(calculation)
+        settings_id[settings.AnalysisType.value] = settings.Id
+    expected_rows = [
+        (settings_id["Bishop"], "Bishop"),
+        (settings_id["UpliftVan"], "UpliftVan"),
+        (settings_id["UpliftVan"], "UpliftVan"),
+    ]
+    calculations = combine_results.df_merged_calculations
+    assert calculations["stage_id"].nunique() == 2
+    for _, df_stage in calculations.groupby("stage_id"):
+        rows = zip(df_stage["calculationsettings_id"], df_stage["analysis_type"])
+        assert sorted(rows) == sorted(expected_rows)
+
+
+def test_model_without_calculations(run_damlive_dir, tmp_path):
+    """A model without calculations still gives the soil and waternet tables.
+
+    The model has one stage with two layers and a phreatic line of two points, and
+    its only calculation is removed. Expected: 2 soil rows, 2 waternet rows, and an
+    empty calculations table that still has its columns.
+    """
+    model = DStabilityModel()
+    add_layers(model, CLAY, SAND, head=-1)
+    model.scenarios[0].Calculations = []
+    stix = tmp_path / "no_calculations.stix"
+    model.serialize(stix)
+
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    data_adapter.set_global_variable("CombineDamLiveResults", {})
+    combine_results = combine(data_adapter, stix)
+
+    assert len(combine_results.df_merged_soils) == 2
+    assert len(combine_results.df_merged_waternet) == 2
+    calculations = combine_results.df_merged_calculations
+    assert calculations.empty
+    assert list(calculations.columns) == MERGED_CALCULATIONS_COLUMNS

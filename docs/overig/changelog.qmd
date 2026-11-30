@@ -200,3 +200,14 @@ Tweaks to dependencies: openturns
 ### V0.1.7 [[0.1.7](https://pypi.org/project/toolbox-continu-inzicht/0.1.7/)]
 
 Bug fix in `LoadsToMoments` class.
+
+### Ongepubliceerd
+
+#### DamLive
+
+`CombineDamLiveResults` leest DamLive resultaten nu direct uit `.stix` bestanden.
+
+Daarbij zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus de tabellen voor DamLive resultaten zijn gelijk aan die van de vorige versie. De fouten waren:
+
+- Stages werden in de grondlagen- en waterspanningstabel herhaald voor elke berekening in het scenario.
+- De grondsoort van een laag werd gezocht op alleen het laag-ID, in de soil-layer collections van alle stages in plaats van die van de eigen stage. Dit gaf alleen een andere uitkomst als twee stages hetzelfde laag-ID gebruiken.
