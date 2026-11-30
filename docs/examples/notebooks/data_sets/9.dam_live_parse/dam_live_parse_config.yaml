@@ -13,7 +13,7 @@ DataAdapter:
 
   damlive_output:
     type: xml_timeseries
-    path: WV2030_Purmer.Calc/live.OutputTimeSeries.xml
+    path: live.OutputTimeSeries.xml
 
   colors:
     type: csv
