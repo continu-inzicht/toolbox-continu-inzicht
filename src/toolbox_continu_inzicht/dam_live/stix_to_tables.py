@@ -509,9 +509,10 @@ class DamLiveStixToTables(ToolboxBase):
         -------
         pd.DataFrame
             DataFrame klaar om naar data_damlive_soil te schrijven, met kolommen:
-            itemid, layername, soils.color, datetime, index, x, y, z. De
-            uitvoeradapter vult `measuringstationid` en `parameterid` uit de
-            yaml-configuratie.
+            location, itemid, layername, soils.color, datetime, index, x, y, z.
+            `location` is de DamLive-locatie uit de bestandsnaam. De
+            uitvoeradapter vervangt die door `measuringstationid` en vult
+            `parameterid`, beide uit de yaml-configuratie.
         """
         # Rekenmoment van DamLive in epoch milliseconden (since 1970-01-01 UTC), zodat
         # de tabel bij dezelfde invoer gelijk blijft. Zonder DamLive-tijd in de
@@ -535,6 +536,7 @@ class DamLiveStixToTables(ToolboxBase):
                 for punt_index, punt in enumerate(layer.Points):
                     rijen.append(
                         {
+                            "location": self.stix.location,
                             "itemid": int(layer.Id),  # uniek ID per laag
                             "layername": soil.Name,
                             "soils.color": None,  # leeglaten conform specificatie
@@ -667,10 +669,18 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
 
         Notes
         -----
-        De tabel voor `data_damlive_soil` krijgt geen extra kolommen: de database
-        tabel heeft een vast schema. Per bestand onderscheiden `datetime` en
-        `measuringstationid` de rijen al. De kleurentabel hangt alleen van `colors`
-        af en wordt één keer gemaakt.
+        De tabel voor `data_damlive_soil` heeft een vast schema. De rijen van een
+        bestand zijn te herkennen aan `location` (in de database `measuringstationid`)
+        en `datetime`. Bestanden met dezelfde locatie en hetzelfde tijdstip, zoals
+        Bishop en UpliftVan van één DamLive berekening, delen hun geometrie: hun
+        grondlaagrijen worden één keer geschreven. Verschillen ze toch, dan volgt een
+        fout. De kleurentabel hangt alleen van `colors` af en wordt één keer gemaakt.
+
+        Raises
+        ------
+        ValueError
+            Als twee bestanden met dezelfde locatie en hetzelfde tijdstip
+            verschillende grondlagen hebben.
         """
         stix_files = _read_stix_input(self.data_adapter, input[0])
         self.df_colors = self.data_adapter.input(input[1])
@@ -679,7 +689,7 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         soils = []
         waternets = []
         calculations = []
-        damlive_soils = []
+        damlive_soils = {}
         for name in stix_files:
             # The input has read every file already; build the tables without the
             # single module's own input and output.
@@ -701,22 +711,61 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
             waternets.append(_prepend(tables.df_merged_waternet, identifying))
             calculations.append(_prepend(tables.df_merged_calculations, identifying))
             if write_database_tables:
-                damlive_soils.append(tables.create_df_damlive_soil())
+                damlive_soils[name] = tables.create_df_damlive_soil()
 
         self.df_merged_soils = pd.concat(soils, ignore_index=True)
         self.df_merged_waternet = pd.concat(waternets, ignore_index=True)
         self.df_merged_calculations = pd.concat(calculations, ignore_index=True)
+        if write_database_tables:
+            # before writing anything, so a conflict leaves no partial output
+            df_damlive_soil = _one_soil_table_per_moment(damlive_soils)
 
         self.data_adapter.output(output[0], self.df_merged_soils)
         self.data_adapter.output(output[1], self.df_merged_waternet)
         self.data_adapter.output(output[2], self.df_merged_calculations)
         if write_database_tables:
-            df_damlive_soil = pd.concat(damlive_soils, ignore_index=True)
             df_damlive_soil_color = DamLiveStixToTables(
                 data_adapter=self.data_adapter, df_colors=self.df_colors
             ).create_df_damlive_soil_color()
             self.data_adapter.output(output[3], df_damlive_soil)
             self.data_adapter.output(output[4], df_damlive_soil_color)
+
+
+def _one_soil_table_per_moment(soil_tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """
+    Zet de grondlaagtabellen onder elkaar, met één tabel per locatie en tijdstip.
+
+    Parameters
+    ----------
+    soil_tables: dict[str, pd.DataFrame]
+        Per `stix_name` de tabel van `create_df_damlive_soil`.
+
+    Returns
+    -------
+    pd.DataFrame
+        De tabellen onder elkaar, zonder herhaalde locatie en tijdstip.
+
+    Raises
+    ------
+    ValueError
+        Als twee bestanden met dezelfde locatie en hetzelfde tijdstip
+        verschillende grondlagen hebben.
+    """
+    per_moment: dict[tuple, tuple[str, pd.DataFrame]] = {}
+    for name, soil in soil_tables.items():
+        if soil.empty:
+            continue
+        # one file has one location and one datetime
+        moment = (soil["location"].iloc[0], soil["datetime"].iloc[0])
+        if moment not in per_moment:
+            per_moment[moment] = (name, soil)
+        elif not per_moment[moment][1].equals(soil):
+            raise ValueError(
+                f"{per_moment[moment][0]} en {name} hebben dezelfde locatie en "
+                "hetzelfde tijdstip maar andere grondlagen. data_damlive_soil kan "
+                "ze niet uit elkaar houden."
+            )
+    return pd.concat([soil for _, soil in per_moment.values()], ignore_index=True)
 
 
 def _read_stix_input(data_adapter: DataAdapter, input_name: str) -> StixCollection:

@@ -17,8 +17,9 @@ Gebruik (yaml config voorbeeld):
     type: ci_postgresql_damlive_soil
     database: "continuinzicht"
     schema: "continuinzicht_demo_damlive"
-    measurement_location_id: <meetlocatie-id>
     parameter_id: <parameter-id>
+    measurement_location_ids:
+        <damlive-locatie>: <meetlocatie-id>
 
     type: ci_postgresql_damlive_soil_color
     database: "continuinzicht"
@@ -44,10 +45,12 @@ def output_ci_postgresql_damlive_soil(
     Schrijft grondlaagdata voor DAMlive naar de Continu Inzicht database
     (tabel: data_damlive_soil).
 
-    De adapter vult `measuringstationid` en `parameterid` voor alle rijen met
-    `measurement_location_id` en `parameter_id` uit de uitvoerconfiguratie.
+    De adapter vervangt `location` door `measuringstationid`: het meetlocatie-ID
+    dat `measurement_location_ids` voor die DamLive-locatie geeft. `parameterid`
+    krijgt voor alle rijen `parameter_id`. Beide komen uit de uitvoerconfiguratie.
     Het verwachte DataFrame (``df``) heeft de volgende kolommen:
 
+    - location           : str    – DamLive-locatie uit de bestandsnaam
     - itemid             : int64  – uniek laag-ID (= layer_id uit geometries)
     - layername          : str    – naam van de grondsoort (uit soils.name)
     - soils.color        : str    – leeg laten (None / NaN)
@@ -62,8 +65,9 @@ def output_ci_postgresql_damlive_soil(
         type: ci_postgresql_damlive_soil
         database: "continuinzicht"
         schema: "continuinzicht_demo_damlive"
-        measurement_location_id: <meetlocatie-id>
         parameter_id: <parameter-id>
+        measurement_location_ids:
+            <damlive-locatie>: <meetlocatie-id>
 
     Parameters
     ----------
@@ -71,8 +75,8 @@ def output_ci_postgresql_damlive_soil(
         Configuratiedict met database-verbindingsgegevens en schema/tabel-naam.
         Verwachte sleutels in .env: postgresql_user, postgresql_password,
         postgresql_host, postgresql_port.
-        Verwachte sleutels in yaml: database, schema, measurement_location_id,
-        parameter_id. Beide ID's zijn gehele getallen.
+        Verwachte sleutels in yaml: database, schema, parameter_id (geheel getal)
+        en measurement_location_ids (per DamLive-locatie een geheel getal).
     df : pd.DataFrame
         DataFrame met de grondlaagdata (zie kolombeschrijving hierboven).
         Gebruik :meth:`DamLiveStixToTables.create_df_damlive_soil` om dit DataFrame aan te maken.
@@ -80,7 +84,8 @@ def output_ci_postgresql_damlive_soil(
     Raises
     ------
     KeyError
-        Als verplichte configuratiesleutels ontbreken.
+        Als verplichte configuratiesleutels of de kolom `location` ontbreken, of
+        als `measurement_location_ids` een DamLive-locatie niet kent.
     ValueError
         Als het DataFrame leeg is of een geconfigureerd ID geen geheel getal is.
     """
@@ -108,26 +113,50 @@ def output_ci_postgresql_damlive_soil(
             "Controleer het .env-bestand en de yaml-configuratie."
         )
 
-    configured_ids = {}
-    for setting, column in (
-        ("measurement_location_id", "measuringstationid"),
-        ("parameter_id", "parameterid"),
-    ):
+    for setting in ("parameter_id", "measurement_location_ids"):
         if setting not in output_config:
             raise KeyError(
                 f"Stel '{setting}' in bij de uitvoeradapter van type "
                 "ci_postgresql_damlive_soil in de yaml-configuratie."
             )
-        value = output_config[setting]
-        # bool is a subclass of int, but True is no valid ID
-        if type(value) is not int:
-            raise ValueError(f"{setting} moet een geheel getal zijn, niet {value!r}.")
-        configured_ids[column] = value
-    # the configured IDs first, replacing any the DataFrame already has
-    soil_columns = [c for c in df.columns if c not in configured_ids]
-    df_with_ids = df[soil_columns].assign(**configured_ids)[
-        [*configured_ids, *soil_columns]
+    parameter_id = output_config["parameter_id"]
+    # bool is a subclass of int, but True is no valid ID
+    if type(parameter_id) is not int:
+        raise ValueError(
+            f"parameter_id moet een geheel getal zijn, niet {parameter_id!r}."
+        )
+    station_ids = output_config["measurement_location_ids"]
+    if not isinstance(station_ids, dict):
+        raise ValueError(
+            "measurement_location_ids moet per DamLive-locatie een meetlocatie-ID "
+            f"geven, niet {station_ids!r}."
+        )
+    for location, station_id in station_ids.items():
+        if type(station_id) is not int:
+            raise ValueError(
+                f"measurement_location_ids moet voor {location} een geheel getal "
+                f"geven, niet {station_id!r}."
+            )
+    if "location" not in df:
+        raise KeyError(
+            "Het DataFrame mist de kolom 'location' met de DamLive-locatie per rij."
+        )
+    unknown = [loc for loc in df["location"].unique() if loc not in station_ids]
+    if unknown:
+        raise KeyError(
+            f"measurement_location_ids geeft geen meetlocatie-ID voor {unknown}."
+        )
+
+    # the IDs first; location becomes measuringstationid, incoming IDs are replaced
+    soil_columns = [
+        c
+        for c in df.columns
+        if c not in ("location", "measuringstationid", "parameterid")
     ]
+    df_with_ids = df[soil_columns].assign(
+        measuringstationid=df["location"].map(station_ids),
+        parameterid=parameter_id,
+    )[["measuringstationid", "parameterid", *soil_columns]]
 
     url = (
         f"postgresql://{output_config['postgresql_user']}"

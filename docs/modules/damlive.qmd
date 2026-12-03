@@ -181,7 +181,7 @@ with data_adapter.temporary_adapter_config("damlive_results", {"path": str(stix.
 
 #### Grondlagen naar de Continu Inzicht database schrijven
 
-Voeg de volgende twee uitvoeradapters toe aan `DataAdapter` in je configuratie. Vul bij `damlive_soil` het meetlocatie-ID (`measurement_location_id`) en parameter-ID (`parameter_id`) van je Continu Inzicht database in.
+Voeg de volgende twee uitvoeradapters toe aan `DataAdapter` in je configuratie. Vul bij `damlive_soil` het parameter-ID (`parameter_id`) van je Continu Inzicht database in, en per DamLive-locatie het meetlocatie-ID (`measurement_location_ids`). De DamLive-locatie is `StixFile.location`, de locatie uit de bestandsnaam.
 
 ```yaml
 DataAdapter:
@@ -189,8 +189,10 @@ DataAdapter:
     type: ci_postgresql_damlive_soil
     database: continuinzicht
     schema: continuinzicht_demo_damlive
-    measurement_location_id: <meetlocatie-id>
     parameter_id: <parameter-id>
+    measurement_location_ids:
+      PU0013_87074-1_DWP001: <meetlocatie-id>
+      PU0021_87074-1_DWP002: <meetlocatie-id>
 
   damlive_soil_color:
     type: ci_postgresql_damlive_soil_color
@@ -198,9 +200,11 @@ DataAdapter:
     schema: continuinzicht_demo_damlive
 ```
 
-Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De uitvoeradapter schrijft het opgegeven paar als `measuringstationid` en `parameterid` naar alle grondlaagrijen in één schrijfopdracht. Gebruik een aparte uitvoerconfiguratie per combinatie van meetlocatie en parameter.
+Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De grondlaagtabel heeft een kolom `location` met de DamLive-locatie. De uitvoeradapter vervangt die door het meetlocatie-ID uit `measurement_location_ids` (`measuringstationid`) en vult `parameterid` met `parameter_id`. Een DamLive-locatie die niet in `measurement_location_ids` staat geeft een fout. Zo kan `DamLiveStixToTablesMultiple` de map `{project_naam}.Calc` met alle locaties in één keer schrijven.
 
-Met de standaard `if_exists: replace` vervangt elke schrijfopdracht de doeltabel. Stel bij `damlive_soil` `if_exists: append` in als je grondlaagrijen uit eerdere schrijfopdrachten wilt behouden, bijvoorbeeld na het schrijven van verschillende meetlocaties.
+`data_damlive_soil` herkent de rijen van een bestand aan meetlocatie en tijdstip. Bishop en UpliftVan van dezelfde locatie en hetzelfde tijdstip delen hun geometrie; `DamLiveStixToTablesMultiple` schrijft die grondlagen één keer. Verschillen de grondlagen toch, dan volgt een fout.
+
+Met de standaard `if_exists: replace` vervangt elke schrijfopdracht de doeltabel. Stel bij `damlive_soil` `if_exists: append` in als je grondlaagrijen uit eerdere schrijfopdrachten wilt behouden, bijvoorbeeld na het schrijven van verschillende rekenmomenten.
 
 #### Rekenresultaten koppelen
 

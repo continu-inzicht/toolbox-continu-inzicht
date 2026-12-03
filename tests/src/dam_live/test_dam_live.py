@@ -115,9 +115,10 @@ def test_database_tables_match_original_with_corrections(
     )
     assert (soil["datetime"] == int(moment.timestamp() * 1000)).all()
     assert soil["datetime"].dtype == "int64"
-    # the database adapter adds measuringstationid and parameterid from its config
+    # the database adapter turns location into measuringstationid and adds
+    # parameterid, both from its config
     pd.testing.assert_frame_equal(
-        soil.drop(columns=["datetime"]),
+        soil.drop(columns=["datetime", "location"]),
         expected["damlive_soil"].drop(columns=["measuringstationid", "parameterid"]),
     )
 
@@ -128,6 +129,15 @@ def test_database_tables_match_original_with_corrections(
     expected_color["soil_name"] = soil_names
     expected_color["stb_name"] = soil_names
     pd.testing.assert_frame_equal(tables.create_df_damlive_soil_color(), expected_color)
+
+
+def test_soil_table_names_the_damlive_location(run_damlive_dir):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    location, timestamp = RESULTS[2]
+    stix_to_tables(data_adapter, result_file(data_adapter, location, timestamp))
+
+    soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
+    assert soil["location"].unique().tolist() == ["PU0021_87074-1_DWP002"]
 
 
 @pytest.fixture
@@ -152,61 +162,92 @@ def damlive_soil_database_adapter(run_damlive_dir, monkeypatch):
             "type": "ci_postgresql_damlive_soil",
             "database": "continuinzicht",
             "schema": "test",
-            "measurement_location_id": 37,
             "parameter_id": 205,
+            "measurement_location_ids": {
+                "PU0013_87074-1_DWP001": 37,
+                "PU0021_87074-1_DWP002": 38,
+            },
         }
     )
     return data_adapter
 
 
-@pytest.mark.parametrize("batch", [False, True])
-def test_damlive_soil_database_output_uses_configured_ids(
-    run_damlive_dir, damlive_soil_database_adapter, batch
-):
-    data_adapter = damlive_soil_database_adapter
-    stix_path = result_file(data_adapter, *RESULTS[0])
-    if batch:
-        stix_path = run_damlive_dir / CALC / "Stability" / "Bishop"
-        tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
-    else:
-        tables = DamLiveStixToTables(data_adapter=data_adapter)
+def write_soil_to_database(data_adapter: DataAdapter, tables, stix_path) -> list:
+    """Run `tables` with the database outputs; the rows passed to each `to_sql`."""
     with (
         data_adapter.temporary_adapter_config("damlive_results", {"path": stix_path}),
         patch("sqlalchemy.create_engine"),
         patch.object(pd.DataFrame, "to_sql", autospec=True) as to_sql,
     ):
         tables.run(input=["damlive_results", "colors"], output=OUTPUTS)
+    assert to_sql.call_args_list[0].kwargs["name"] == "data_damlive_soil"
+    return [call.args[0] for call in to_sql.call_args_list]
 
-    to_sql.assert_called_once()
-    rows = to_sql.call_args.args[0]
-    assert to_sql.call_args.kwargs["name"] == "data_damlive_soil"
-    assert rows["measuringstationid"].unique().tolist() == [37]
+
+def test_damlive_soil_database_output_maps_the_location_to_its_station(
+    damlive_soil_database_adapter,
+):
+    data_adapter = damlive_soil_database_adapter
+    stix_path = result_file(data_adapter, *RESULTS[2])
+    tables = DamLiveStixToTables(data_adapter=data_adapter)
+
+    rows = write_soil_to_database(data_adapter, tables, stix_path)[0]
+
+    assert "location" not in rows
+    assert rows["measuringstationid"].unique().tolist() == [38]
     assert rows["parameterid"].unique().tolist() == [205]
-    assert rows["datetime"].nunique() == (2 if batch else 1)
+    assert rows["datetime"].nunique() == 1
+
+
+def test_multiple_writes_each_location_under_its_own_station(
+    run_damlive_dir, damlive_soil_database_adapter
+):
+    data_adapter = damlive_soil_database_adapter
+    tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+
+    # PU0013 under Bishop, PU0021 under UpliftVan
+    rows = write_soil_to_database(data_adapter, tables, CALC)[0]
+
+    # two locations, two time steps each: every combination keeps its own rows
+    stations = rows.groupby("measuringstationid")["datetime"].nunique()
+    assert stations.to_dict() == {37: 2, 38: 2}
+    assert rows["parameterid"].unique().tolist() == [205]
 
 
 @pytest.mark.parametrize(
-    ("setting", "value", "error"),
+    ("options", "error", "match"),
     [
-        ("measurement_location_id", None, KeyError),
-        ("parameter_id", None, KeyError),
-        ("measurement_location_id", True, ValueError),
-        ("parameter_id", 205.5, ValueError),
+        ({"measurement_location_ids": None}, KeyError, "measurement_location_ids"),
+        ({"parameter_id": None}, KeyError, "parameter_id"),
+        ({"parameter_id": 205.5}, ValueError, "parameter_id"),
+        ({"measurement_location_ids": 37}, ValueError, "measurement_location_ids"),
+        (
+            {"measurement_location_ids": {"PU0013_87074-1_DWP001": True}},
+            ValueError,
+            "measurement_location_ids.*PU0013_87074-1_DWP001",
+        ),
+        (
+            {"measurement_location_ids": {"PU0021_87074-1_DWP002": 38}},
+            KeyError,
+            "measurement_location_ids.*PU0013_87074-1_DWP001",
+        ),
     ],
 )
-def test_damlive_soil_database_output_requires_integer_ids(
-    damlive_soil_database_adapter, setting, value, error
+def test_damlive_soil_database_output_requires_ids_for_every_location(
+    damlive_soil_database_adapter, options, error, match
 ):
     data_adapter = damlive_soil_database_adapter
-    options = data_adapter.config.data_adapters["damlive_soil"]
-    if value is None:
-        del options[setting]
-    else:
-        options[setting] = value
+    config = data_adapter.config.data_adapters["damlive_soil"]
+    for setting, value in options.items():
+        if value is None:
+            del config[setting]
+        else:
+            config[setting] = value
+    soil = pd.DataFrame({"location": ["PU0013_87074-1_DWP001"], "itemid": [1]})
 
     with patch("sqlalchemy.create_engine") as create_engine:
-        with pytest.raises(error, match=setting):
-            data_adapter.output("damlive_soil", pd.DataFrame({"itemid": [1]}))
+        with pytest.raises(error, match=match):
+            data_adapter.output("damlive_soil", soil)
     create_engine.assert_not_called()
 
 
@@ -215,7 +256,9 @@ def test_damlive_soil_database_output_puts_configured_ids_first(
 ):
     data_adapter = damlive_soil_database_adapter
     # an incoming parameterid is replaced by the configured one
-    soil = pd.DataFrame({"parameterid": [1], "itemid": [1]})
+    soil = pd.DataFrame(
+        {"location": ["PU0013_87074-1_DWP001"], "parameterid": [1], "itemid": [1]}
+    )
 
     with (
         patch("sqlalchemy.create_engine"),
@@ -483,6 +526,32 @@ def test_multiple_keeps_same_named_results_from_both_model_folders(run_damlive_d
         (f"Stability/Bishop/{bishop_later.stem}", "Bishop", "Bishop"),
         (f"Stability/UpliftVan/{uplift_van_later.stem}", "UpliftVan", "UpliftVan"),
     }
+
+    # data_damlive_soil tells files apart only by location and time. The two
+    # shared-name files have the same location and time, but a different geometry.
+    with (
+        data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}),
+        pytest.raises(ValueError) as error,
+    ):
+        multiple.run(input=["damlive_results", "colors"], output=OUTPUTS)
+    assert f"Stability/Bishop/{shared_stem}" in str(error.value)
+    assert f"Stability/UpliftVan/{shared_stem}" in str(error.value)
+
+    # With the same geometry, as both models of one DamLive run share, the soil
+    # rows of that location and time are written once.
+    (stability / "UpliftVan" / shared_name).write_bytes(
+        (stability / "Bishop" / shared_name).read_bytes()
+    )
+    with data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}):
+        multiple.run(input=["damlive_results", "colors"], output=OUTPUTS)
+    soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
+
+    rows_per_moment = {}
+    for stix in [stability / "Bishop" / shared_name, bishop_later, uplift_van_later]:
+        single = stix_to_tables(data_adapter, stix).create_df_damlive_soil()
+        moment = (single["location"].iloc[0], single["datetime"].iloc[0])
+        rows_per_moment[moment] = len(single)
+    assert soil.groupby(["location", "datetime"]).size().to_dict() == rows_per_moment
 
 
 def test_multiple_on_one_file_equals_single_plus_identifying_columns(run_damlive_dir):
