@@ -200,3 +200,32 @@ Tweaks to dependencies: openturns
 ### V0.1.7 [[0.1.7](https://pypi.org/project/toolbox-continu-inzicht/0.1.7/)]
 
 Bug fix in `LoadsToMoments` class.
+
+### Ongepubliceerd
+
+#### DamLive
+
+`CombineDamLiveResults` heet nu `DamLiveStixToTables` en leest DamLive resultaten direct uit `.stix` bestanden. Nieuw is `DamLiveStixToTablesMultiple`, dat alle `.stix` bestanden van een berekening in één keer omzet naar tabellen.
+
+##### 'Breaking changes'
+
+De `.stix` bestanden van DamLive worden niet meer uitgepakt. `UpdateDamLive.unzip_damlive_results` en de zes data adapter types voor de uitgepakte `.json` bestanden (`stages`, `geometries`, `soillayers`, `soils`, `waternets` en `calculationsettings`) zijn verwijderd. `CombineDamLiveResults` heet nu `DamLiveStixToTables`; de oude naam bestaat niet meer. Pas bestaande configuraties en code als volgt aan:
+
+- Vervang `CombineDamLiveResults` door `DamLiveStixToTables`.
+- Vervang de zes data adapters door één data adapter van type `damlive_stix`, die naar één `.stix` bestand verwijst. Gebruik `DamLiveStixToTablesMultiple` met de map `{project_naam}.Calc` om alle resultaten van een berekening in één keer te verwerken.
+- Verwijder de aanroep van `unzip_damlive_results` en het aanpassen van `rootdir` per resultaat.
+- Geef `DamLiveStixToTables.run` als input de `.stix` data adapter en het kleurenschema, in plaats van de zes data adapters en het kleurenschema.
+- Vul bij de uitvoeradapter van type `ci_postgresql_damlive_soil` de verplichte opties `parameter_id` en `measurement_location_ids` (per DamLive-locatie een meetlocatie-ID) in. De adapter schrijft ze naar `parameterid` en `measuringstationid` in `data_damlive_soil`. Voorheen stonden hier altijd de onjuiste vaste waarden `1` en `200`. Een `DataFrame` voor deze adapter heeft daarom een kolom `location` met de DamLive-locatie.
+
+Zie de [DamLive](../modules/damlive.qmd) pagina voor een voorbeeld.
+
+##### Gecorrigeerd
+
+Er zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus deze twee correcties hebben geen invloed op de samengevoegde tabellen voor DamLive-resultaten. De fouten waren:
+
+- Stages werden in de grondlagen- en waterspanningstabel herhaald voor elke berekening in het scenario.
+- De grondsoort van een laag werd gezocht op alleen het laag-ID, in de soil-layer collections van alle stages in plaats van die van de eigen stage. Dit gaf alleen een andere uitkomst als twee stages hetzelfde laag-ID gebruiken.
+
+In `data_damlive_soil_color` bevatten `soil_name` en `stb_name` nu de grondsoortnaam uit de kolom `name` van `colors.csv`. De hexkleurcode staat in `color`.
+
+De uitvoeradapter `xml_timeseries` zet tijdstippen om naar UTC+1, in overeenstemming met de tijdzone in de XML. Tijdstippen zonder tijdzone worden als UTC geïnterpreteerd. Vóór deze correctie kwamen UTC-tijdstippen bij het inlezen per XML-schrijfstap één uur te vroeg uit. Deze verschuiving werkt door in eerder geschreven XML-uitvoer en de rekenmomenten van DamLive-resultaten die met die invoer zijn berekend.

@@ -36,6 +36,7 @@ Om deze reden kunnen de verschillende modules ook los worden geinstalleerd:
 - `pip install toolbox_continu_inzicht[sections]`
 - `pip install toolbox_continu_inzicht[io]`
 - `pip install toolbox_continu_inzicht[flood_scenarios]`
+- `pip install toolbox_continu_inzicht[dam_live]`
 
 Het commando `pip install toolbox-continu-inzicht[all]` doet voert alle bovenstaande commandos uit.
 

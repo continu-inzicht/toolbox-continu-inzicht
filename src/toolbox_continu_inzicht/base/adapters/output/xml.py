@@ -1,3 +1,5 @@
+from datetime import timedelta, timezone
+
 import pandas as pd
 
 
@@ -8,6 +10,7 @@ def output_xml_timeseries(output_config: dict, df: pd.DataFrame):
     ------
     Gebruikt een custom XML-formaat dat compatibel is met FEWS.
     Gaat uit van een tijdreeks met de volgende kolommen: 'date_time', 'measurement_location_code', 'parameter_code', 'value', 'unit'.
+    Tijdstippen zonder tijdzone worden als UTC geïnterpreteerd. Alle tijdstippen worden in UTC+1 geschreven.
     Opties om dit aan te passen kunnen worden meegegeven in het configuratiebestand.
     Er kan ook een parameter_mapping worden meegegeven in het configuratiebestand om parameter_codes te mappen naar andere waarden.
 
@@ -17,6 +20,8 @@ def output_xml_timeseries(output_config: dict, df: pd.DataFrame):
     """
     # Data checks worden gedaan in de functies zelf, hier alleen geladen
     path = output_config["abs_path"]
+    # the times are written in UTC+1, as the <timeZone> header says
+    xml_timezone = timezone(timedelta(hours=1))
     output_xml_str = """<?xml version="1.0" encoding="UTF-8"?>
 <TimeSeries xmlns="http://www.wldelft.nl/fews/PI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.wldelft.nl/fews/PI https://fewsdocs.deltares.nl/schemas/version1.0/pi-schemas/pi_timeseries.xsd" version="1.2">
 	<timeZone>1.0</timeZone>\n"""
@@ -42,6 +47,10 @@ def output_xml_timeseries(output_config: dict, df: pd.DataFrame):
             .map(location_mapping)
             .fillna(df["measurement_location_code"])
         )
+
+    df = df.assign(
+        date_time=pd.to_datetime(df["date_time"], utc=True).dt.tz_convert(xml_timezone)
+    )
 
     for location in df["measurement_location_code"].unique():
         df_subset = df[df["measurement_location_code"] == location]
