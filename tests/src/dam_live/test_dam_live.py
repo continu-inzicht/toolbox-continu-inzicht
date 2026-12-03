@@ -355,6 +355,32 @@ def test_multiple_concatenates_every_file_with_identifying_columns(run_damlive_d
     assert len(df_soil_color) == len(single.create_df_damlive_soil_color())
 
 
+def test_multiple_keeps_same_named_results_from_both_model_folders(run_damlive_dir):
+    stability = run_damlive_dir / CALC / "Stability"
+    bishop, bishop_later = sorted((stability / "Bishop").glob("*_result.stix"))
+    uplift_van, uplift_van_later = sorted(
+        (stability / "UpliftVan").glob("*_result.stix")
+    )
+    shared_name = bishop.name.replace("_Mdl(Bishop)_", "_Mdl(BishopUpliftVan)_")
+    bishop.rename(bishop.with_name(shared_name))
+    uplift_van.rename(uplift_van.with_name(shared_name))
+
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    multiple = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+    with data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}):
+        multiple.run(input=["damlive_results", "colors"], output=OUTPUTS[:3])
+
+    shared_stem = Path(shared_name).stem
+    calculations = multiple.df_merged_calculations
+    sources = calculations[["stix_name", "calculation_model", "analysis_type"]]
+    assert set(sources.itertuples(index=False, name=None)) == {
+        (f"Stability/Bishop/{shared_stem}", "BishopUpliftVan", "Bishop"),
+        (f"Stability/UpliftVan/{shared_stem}", "BishopUpliftVan", "UpliftVan"),
+        (f"Stability/Bishop/{bishop_later.stem}", "Bishop", "Bishop"),
+        (f"Stability/UpliftVan/{uplift_van_later.stem}", "UpliftVan", "UpliftVan"),
+    }
+
+
 def test_multiple_on_one_file_equals_single_plus_identifying_columns(run_damlive_dir):
     data_adapter = setup_data_adapter(run_damlive_dir)
     stix_path = result_file(

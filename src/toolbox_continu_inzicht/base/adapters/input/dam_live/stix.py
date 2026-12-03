@@ -223,7 +223,8 @@ class StixFile(BaseModel):
 class StixCollection:
     """The `.stix` files of one DamLive run, or a single `.stix`.
 
-    Maps file name (without extension) to `StixFile`; `len()` is the number of files.
+    Maps paths relative to the input directory (without extension) to `StixFile`.
+    A single-file input uses the file name without extension as its key.
     Use `select()` to pick one file by DamLive location and time.
     """
 
@@ -298,13 +299,14 @@ def input_damlive_stix(input_config: dict) -> StixCollection:
     Returns
     -------
     StixCollection
-        Per bestandsnaam (zonder extensie) een `StixFile`.
+        Per relatief bestandspad (zonder extensie) een `StixFile`.
+        Voor één bestand is de sleutel de bestandsnaam zonder extensie.
 
     Raises
     ------
     UserWarning
-        Als het pad niet bestaat, de map geen `*_result.stix` bestanden bevat, twee
-        bestanden dezelfde naam hebben of een bestand geen geldig `.stix` bestand is.
+        Als het pad niet bestaat, de map geen `*_result.stix` bestanden bevat of
+        een bestand geen geldig `.stix` bestand is.
 
     Notes
     -----
@@ -316,8 +318,10 @@ def input_damlive_stix(input_config: dict) -> StixCollection:
     # being added again.
     path = Path(input_config["abs_path"]).resolve()
     if path.is_file():
+        root = path.parent
         paths = [path]
     elif path.is_dir():
+        root = path
         paths = sorted(path.rglob("*_result.stix"))
         if not paths:
             raise UserWarning(f"Geen `*_result.stix` bestanden gevonden in map: {path}")
@@ -326,14 +330,13 @@ def input_damlive_stix(input_config: dict) -> StixCollection:
 
     files = {}
     for stix in paths:
-        if stix.stem in files:
-            raise UserWarning(f"Dubbele stix-bestandsnaam: {stix.stem}")
+        name = stix.relative_to(root).with_suffix("").as_posix()
         try:
-            files[stix.stem] = StixFile.from_path(stix)
+            files[name] = StixFile.from_path(stix)
         except (FileNotFoundError, ValueError) as e:
             raise UserWarning(str(e)) from e
         # in a folder of DamLive results every name should give location and time
-        if path.is_dir() and files[stix.stem].location is None:
+        if path.is_dir() and files[name].location is None:
             msg = f"Naam volgt de DamLive naamgeving niet, locatie en tijd onbekend: {stix}"
             warnings.warn(msg, UserWarning)
     return StixCollection(files)

@@ -629,9 +629,9 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
 
     Werkt zoals de andere `*Multiple` modules: per `.stix` bestand bouwt
     `DamLiveStixToTables` de tabellen, die hier onder elkaar worden gezet. Elke rij
-    begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (de
-    bestandsnaam zonder extensie) en `location`, `timestamp`, `step` en
-    `calculation_model` uit de DamLive naamgeving. Die kolommen zijn nodig omdat
+    begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (het
+    pad relatief aan de invoermap, zonder extensie) en `location`, `timestamp`,
+    `step` en `calculation_model` uit de DamLive naamgeving. Die kolommen zijn nodig omdat
     elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en
     berekeningen. Om één resultaat te plotten, gebruik `DamLiveStixToTables` op dat
     bestand.

@@ -98,7 +98,7 @@ update_dam_live.run(
 
 De `.stix` bestanden van DamLive worden ingelezen met het data adapter type `damlive_stix`. Dit type verwijst naar één `.stix` bestand of naar een map: in een map worden alle `*_result.stix` bestanden gezocht, ook in submappen. Zo kan direct naar de map `{project_naam}.Calc` van DamLive worden verwezen.
 
-Het resultaat is een `StixCollection`: per bestandsnaam (zonder extensie) een `StixFile` met de schematisatie als [GEOLib](https://deltares.github.io/GEOLib/) objecten. Uit de bestandsnaam van DamLive worden `location`, `step`, `calculation_model` (Bishop of UpliftVan) en `timestamp` gehaald. `timestamp` is het rekenmoment zoals in de bestandsnaam, zonder tijdzone. De toolbox schrijft de invoer voor DamLive altijd in UTC+1 (`<timeZone>1.0</timeZone>`), en DamLive gebruikt die tijdzone voor de bestandsnamen en de FEWS XML uitvoer. Het rekenmoment is dus in UTC+1. Voor bestanden die de naamgeving van DamLive niet volgen zijn deze velden leeg.
+Het resultaat is een `StixCollection` met een `StixFile` per invoerbestand. De sleutel is het pad relatief aan de invoermap, zonder extensie, bijvoorbeeld `Stability/Bishop/<bestandsnaam>`. Bij invoer van één bestand is de sleutel de bestandsnaam zonder extensie. De schematisatie bestaat uit [GEOLib](https://deltares.github.io/GEOLib/) objecten. Uit de bestandsnaam van DamLive worden `location`, `step`, `calculation_model` en `timestamp` gehaald. `timestamp` is het rekenmoment zoals in de bestandsnaam, zonder tijdzone. De toolbox schrijft de invoer voor DamLive altijd in UTC+1 (`<timeZone>1.0</timeZone>`), en DamLive gebruikt die tijdzone voor de bestandsnamen en de FEWS XML uitvoer. Het rekenmoment is dus in UTC+1. Voor bestanden die de naamgeving van DamLive niet volgen zijn deze velden leeg.
 
 ::: {.callout-warning}
 Een DamLive "result" `.stix` bevat geen rekenresultaten, alleen de schematisatie en de glijcirkel. De stabiliteitsfactoren staan in de FEWS XML uitvoer van DamLive, zie [Configuratie](#configuratie).
@@ -164,7 +164,7 @@ fig, ax = stix_to_tables.plot_stage(
 
 #### Alle resultaten van een berekening
 
-`DamLiveStixToTablesMultiple` maakt dezelfde tabellen voor alle `.stix` bestanden in een map, zoals `{project_naam}.Calc`, en zet ze onder elkaar. Elke rij begint met de kolommen `stix_name` (de bestandsnaam zonder extensie), `location`, `timestamp`, `step` en `calculation_model`, zodat te zien is uit welk bestand de rij komt. Die kolommen zijn nodig omdat elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en berekeningen. De input en output zijn dezelfde als bij `DamLiveStixToTables`; de `.stix` input wijst hier naar de map.
+`DamLiveStixToTablesMultiple` maakt dezelfde tabellen voor alle `.stix` bestanden in een map, zoals `{project_naam}.Calc`, en zet ze onder elkaar. Elke rij begint met de kolommen `stix_name` (het pad relatief aan de invoermap, zonder extensie), `location`, `timestamp`, `step` en `calculation_model`, zodat te zien is uit welk bestand de rij komt. Die kolommen zijn nodig omdat elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en berekeningen. De input en output zijn dezelfde als bij `DamLiveStixToTables`; de `.stix` input wijst hier naar de map.
 
 Om één resultaat uit de map te plotten, kies het bestand op locatie en tijd met `StixCollection.select` en laat de `.stix` input daar tijdelijk naar wijzen. Zie het voorbeeld in [notebook 9](../examples/notebooks/9.dam_live_parse.ipynb):
 
