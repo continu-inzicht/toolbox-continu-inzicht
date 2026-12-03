@@ -46,18 +46,29 @@ def main():
     # ## Voer een DAM-Live berekening uit (DAM-Live installatie met licentie nodig)
     # Configuratie: data_demo/process/run_damlive.yaml
     # Kopieer de waterstanden uit preprocess (FEWS) naar de process map!
+    # Zonder DAMLIVE_EXE in het .env bestand slaat het script deze stap over.
 
     path = Path.joinpath(Path.cwd(), "data_demo/process", "run_damlive.yaml")
     config = Config(config_path=path)
     config.lees_config()
     data_adapter = DataAdapter(config)
 
-    from toolbox_continu_inzicht.dam_live import UpdateDamLive
+    # de eerste input laadt het .env bestand in de globale variabelen
+    data_adapter.input("waterstanden_xml_uur")
+    damlive_exe = data_adapter.config.global_variables.get("DAMLIVE_EXE")
+    if damlive_exe is not None and Path(damlive_exe).is_file():
+        from toolbox_continu_inzicht.dam_live import UpdateDamLive
 
-    update_dam_live = UpdateDamLive(data_adapter=data_adapter)
-    update_dam_live.run(
-        input=["waterstanden_xml_uur", "parameters_bishop_csv"], output="output_file"
-    )
+        update_dam_live = UpdateDamLive(data_adapter=data_adapter)
+        update_dam_live.run(
+            input=["waterstanden_xml_uur", "parameters_bishop_csv"],
+            output="output_file",
+        )
+    else:
+        print(
+            "DamLive niet gevonden (DAMLIVE_EXE in .env): de berekening wordt "
+            "overgeslagen en de meegeleverde resultaten worden gebruikt."
+        )
 
     # ## Verwerk de DAM-Live resultaten
     # Configuratie: data_demo/postprocess/dam_live_parse_config.yaml. Die wijst
