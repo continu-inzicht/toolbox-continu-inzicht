@@ -509,12 +509,10 @@ class DamLiveStixToTables(ToolboxBase):
         -------
         pd.DataFrame
             DataFrame klaar om naar data_damlive_soil te schrijven, met kolommen:
-            measuringstationid, parameterid, itemid, layername, soils.color,
-            datetime, index, x, y, z
+            itemid, layername, soils.color, datetime, index, x, y, z. De
+            uitvoeradapter vult `measuringstationid` en `parameterid` uit de
+            yaml-configuratie.
         """
-        measuringstation_id: int = 1
-        parameter_id: int = 200
-
         # Rekenmoment van DamLive in epoch milliseconden (since 1970-01-01 UTC), zodat
         # de tabel bij dezelfde invoer gelijk blijft. Zonder DamLive-tijd in de
         # bestandsnaam wordt de huidige tijd gebruikt.
@@ -537,8 +535,6 @@ class DamLiveStixToTables(ToolboxBase):
                 for punt_index, punt in enumerate(layer.Points):
                     rijen.append(
                         {
-                            "measuringstationid": measuringstation_id,
-                            "parameterid": parameter_id,
                             "itemid": int(layer.Id),  # uniek ID per laag
                             "layername": soil.Name,
                             "soils.color": None,  # leeglaten conform specificatie
@@ -554,10 +550,6 @@ class DamLiveStixToTables(ToolboxBase):
 
         # Zorg voor het juiste kolomtype
         if not df_soil.empty:
-            df_soil["measuringstationid"] = df_soil["measuringstationid"].astype(
-                "int64"
-            )
-            df_soil["parameterid"] = df_soil["parameterid"].astype("int64")
             df_soil["itemid"] = df_soil["itemid"].astype("int64")
             df_soil["datetime"] = df_soil["datetime"].astype("int64")
             df_soil["index"] = df_soil["index"].astype("int64")
@@ -629,8 +621,8 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
 
     Werkt zoals de andere `*Multiple` modules: per `.stix` bestand bouwt
     `DamLiveStixToTables` de tabellen, die hier onder elkaar worden gezet. Elke rij
-    begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (het
-    pad relatief aan de invoermap, zonder extensie) en `location`, `timestamp`,
+    begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (de
+    sleutel van het bestand in de `StixCollection`) en `location`, `timestamp`,
     `step` en `calculation_model` uit de DamLive naamgeving. Die kolommen zijn nodig omdat
     elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en
     berekeningen. Om één resultaat te plotten, gebruik `DamLiveStixToTables` op dat

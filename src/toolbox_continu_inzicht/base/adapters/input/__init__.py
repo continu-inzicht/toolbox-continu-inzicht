@@ -38,7 +38,22 @@ except ImportError as e:
 
 
 def input_damlive_stix(input_config: dict):
-    """Load the STIX adapter when a DamLive STIX input is requested."""
+    """
+    Leest een input van type `damlive_stix`, zie `dam_live.stix.input_damlive_stix`.
+
+    De echte adapter heeft d-geolib nodig. Door hem pas bij aanroep te importeren
+    werkt het importeren van de toolbox ook zonder de `dam_live` extra.
+
+    Parameters
+    ----------
+    input_config : dict
+        Configuratie van de input.
+
+    Returns
+    -------
+    StixCollection
+        De ingelezen `.stix` bestanden.
+    """
     from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import (
         input_damlive_stix as read_stix,
     )

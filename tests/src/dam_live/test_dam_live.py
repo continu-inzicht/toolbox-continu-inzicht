@@ -115,8 +115,10 @@ def test_database_tables_match_original_with_corrections(
     )
     assert (soil["datetime"] == int(moment.timestamp() * 1000)).all()
     assert soil["datetime"].dtype == "int64"
+    # the database adapter adds measuringstationid and parameterid from its config
     pd.testing.assert_frame_equal(
-        soil.drop(columns=["datetime"]), expected["damlive_soil"]
+        soil.drop(columns=["datetime"]),
+        expected["damlive_soil"].drop(columns=["measuringstationid", "parameterid"]),
     )
 
     # the original put the hex colour in soil_name and stb_name instead of the name
@@ -206,6 +208,27 @@ def test_damlive_soil_database_output_requires_integer_ids(
         with pytest.raises(error, match=setting):
             data_adapter.output("damlive_soil", pd.DataFrame({"itemid": [1]}))
     create_engine.assert_not_called()
+
+
+def test_damlive_soil_database_output_puts_configured_ids_first(
+    damlive_soil_database_adapter,
+):
+    data_adapter = damlive_soil_database_adapter
+    # an incoming parameterid is replaced by the configured one
+    soil = pd.DataFrame({"parameterid": [1], "itemid": [1]})
+
+    with (
+        patch("sqlalchemy.create_engine"),
+        patch.object(pd.DataFrame, "to_sql", autospec=True) as to_sql,
+    ):
+        data_adapter.output("damlive_soil", soil)
+
+    rows = to_sql.call_args.args[0]
+    assert rows.to_dict("list") == {
+        "measuringstationid": [37],
+        "parameterid": [205],
+        "itemid": [1],
+    }
 
 
 def test_datetime_falls_back_to_now_without_damlive_timestamp(run_damlive_dir):

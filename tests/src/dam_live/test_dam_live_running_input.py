@@ -2,6 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree as ET
 
 import pandas as pd
 import pytest
@@ -61,6 +62,19 @@ def test_integration_damlive_input(run_damlive_dir, fake_damlive):
         written_loads[time_keys].sort_values(time_keys).reset_index(drop=True),
         expected_loads.sort_values(time_keys).reset_index(drop=True),
     )
+    # DamLive reads the raw clock times as UTC+1: a load at 07:00 UTC says 08:00
+    root = ET.parse(run_damlive_dir / "live.InputTimeSeries.xml").getroot()
+    assert root.findtext("{*}timeZone") == "1.0"
+    written_times = sorted(
+        pd.Timestamp(f"{event.get('date')} {event.get('time')}")
+        for event in root.iter("{http://www.wldelft.nl/fews/PI}event")
+    )
+    expected_times = sorted(
+        pd.to_datetime(loads_to_moments.df_out["date_time"], utc=True)
+        .dt.tz_convert("Etc/GMT-1")  # UTC+1
+        .dt.tz_localize(None)
+    )
+    assert written_times == expected_times
 
     # DamLive is started once, with the project, input, output and parameter files
     execute.assert_called_once()

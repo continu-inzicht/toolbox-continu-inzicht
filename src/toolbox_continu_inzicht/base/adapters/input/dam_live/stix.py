@@ -23,6 +23,10 @@ from toolbox_continu_inzicht.utils.import_functions import import_geolib
 if TYPE_CHECKING:
     from geolib.models.dstability import internal
 else:
+    # Unlike the other import_* helpers, this runs at import time: pydantic needs
+    # GEOLib's types when it builds StixFile below. The lazy step is one level up,
+    # in input/__init__.py and dam_live/__init__.py, which import this module only
+    # when it is used.
     internal = import_geolib()
 
 # DamLive names its results
@@ -270,20 +274,21 @@ class StixCollection:
         """
         if isinstance(timestamp, str):
             timestamp = datetime.fromisoformat(timestamp)
-        matches = [
-            f
-            for f in self.files.values()
+        matches = {
+            name: f
+            for name, f in self.files.items()
             if f.location == location
             and f.timestamp == timestamp
             and (calculation_model is None or f.calculation_model == calculation_model)
-        ]
+        }
         wanted = f"location={location!r}, timestamp={timestamp}, calculation_model={calculation_model!r}"
         if not matches:
             raise KeyError(f"Geen stix-bestand gevonden voor {wanted}")
         if len(matches) > 1:
-            names = ", ".join(f.path.name for f in matches)
+            # the keys are relative paths, so same-named files in other folders differ
+            names = ", ".join(matches)
             raise KeyError(f"Meerdere stix-bestanden voor {wanted}: {names}")
-        return matches[0]
+        return next(iter(matches.values()))
 
 
 def input_damlive_stix(input_config: dict) -> StixCollection:

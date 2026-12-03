@@ -17,8 +17,8 @@ Gebruik (yaml config voorbeeld):
     type: ci_postgresql_damlive_soil
     database: "continuinzicht"
     schema: "continuinzicht_demo_damlive"
-    measurement_location_id: 1
-    parameter_id: 200
+    measurement_location_id: <meetlocatie-id>
+    parameter_id: <parameter-id>
 
     type: ci_postgresql_damlive_soil_color
     database: "continuinzicht"
@@ -62,8 +62,8 @@ def output_ci_postgresql_damlive_soil(
         type: ci_postgresql_damlive_soil
         database: "continuinzicht"
         schema: "continuinzicht_demo_damlive"
-        measurement_location_id: 1
-        parameter_id: 200
+        measurement_location_id: <meetlocatie-id>
+        parameter_id: <parameter-id>
 
     Parameters
     ----------
@@ -100,8 +100,6 @@ def output_ci_postgresql_damlive_soil(
         "postgresql_host",
         "postgresql_port",
         "database",
-        "measurement_location_id",
-        "parameter_id",
     ]
     ontbrekend = [k for k in verplichte_sleutels if k not in output_config]
     if ontbrekend:
@@ -110,15 +108,26 @@ def output_ci_postgresql_damlive_soil(
             "Controleer het .env-bestand en de yaml-configuratie."
         )
 
-    df_soil = df.drop(columns=["measuringstationid", "parameterid"], errors="ignore")
+    configured_ids = {}
     for setting, column in (
-        ("parameter_id", "parameterid"),
         ("measurement_location_id", "measuringstationid"),
+        ("parameter_id", "parameterid"),
     ):
+        if setting not in output_config:
+            raise KeyError(
+                f"Stel '{setting}' in bij de uitvoeradapter van type "
+                "ci_postgresql_damlive_soil in de yaml-configuratie."
+            )
         value = output_config[setting]
+        # bool is a subclass of int, but True is no valid ID
         if type(value) is not int:
-            raise ValueError(f"{setting} moet een geheel getal zijn.")
-        df_soil.insert(0, column, value)
+            raise ValueError(f"{setting} moet een geheel getal zijn, niet {value!r}.")
+        configured_ids[column] = value
+    # the configured IDs first, replacing any the DataFrame already has
+    soil_columns = [c for c in df.columns if c not in configured_ids]
+    df_with_ids = df[soil_columns].assign(**configured_ids)[
+        [*configured_ids, *soil_columns]
+    ]
 
     url = (
         f"postgresql://{output_config['postgresql_user']}"
@@ -130,7 +139,7 @@ def output_ci_postgresql_damlive_soil(
     engine = sqlalchemy.create_engine(url)
 
     try:
-        df_soil.to_sql(
+        df_with_ids.to_sql(
             name=table,
             con=engine,
             schema=schema,

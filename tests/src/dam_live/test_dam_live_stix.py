@@ -134,8 +134,11 @@ def test_select_picks_one_file_by_location_and_time(run_damlive_dir):
     with pytest.raises(KeyError, match="Geen stix-bestand"):
         collection.select("PU0013_87074-1_DWP001", "2024-11-06T09:00")
 
-    duplicated = StixCollection({"a": stix, "b": stix})
-    with pytest.raises(KeyError, match="Meerdere stix-bestanden"):
+    # same-named files in two folders: the error names them by relative path
+    duplicated = StixCollection({"Bishop/a": stix, "UpliftVan/a": stix})
+    with pytest.raises(
+        KeyError, match="Meerdere stix-bestanden.*Bishop/a, UpliftVan/a"
+    ):
         duplicated.select("PU0013_87074-1_DWP001", "2024-11-06T08:00")
 
 

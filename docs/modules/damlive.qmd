@@ -164,7 +164,7 @@ fig, ax = stix_to_tables.plot_stage(
 
 #### Alle resultaten van een berekening
 
-`DamLiveStixToTablesMultiple` maakt dezelfde tabellen voor alle `.stix` bestanden in een map, zoals `{project_naam}.Calc`, en zet ze onder elkaar. Elke rij begint met de kolommen `stix_name` (het pad relatief aan de invoermap, zonder extensie), `location`, `timestamp`, `step` en `calculation_model`, zodat te zien is uit welk bestand de rij komt. Die kolommen zijn nodig omdat elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en berekeningen. De input en output zijn dezelfde als bij `DamLiveStixToTables`; de `.stix` input wijst hier naar de map.
+`DamLiveStixToTablesMultiple` maakt dezelfde tabellen voor alle `.stix` bestanden in een map, zoals `{project_naam}.Calc`, en zet ze onder elkaar. Elke rij begint met de kolommen `stix_name` (de sleutel van het bestand in de `StixCollection`), `location`, `timestamp`, `step` en `calculation_model`, zodat te zien is uit welk bestand de rij komt. Die kolommen zijn nodig omdat elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en berekeningen. De input en output zijn dezelfde als bij `DamLiveStixToTables`; de `.stix` input wijst hier naar de map.
 
 Om één resultaat uit de map te plotten, kies het bestand op locatie en tijd met `StixCollection.select` en laat de `.stix` input daar tijdelijk naar wijzen. Zie het voorbeeld in [notebook 9](../examples/notebooks/9.dam_live_parse.ipynb):
 
@@ -189,8 +189,8 @@ DataAdapter:
     type: ci_postgresql_damlive_soil
     database: continuinzicht
     schema: continuinzicht_demo_damlive
-    measurement_location_id: 1
-    parameter_id: 200
+    measurement_location_id: <meetlocatie-id>
+    parameter_id: <parameter-id>
 
   damlive_soil_color:
     type: ci_postgresql_damlive_soil_color
