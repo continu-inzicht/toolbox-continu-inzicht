@@ -139,7 +139,7 @@ def output_ci_postgresql_damlive_soil_color(
 
     Het verwachte DataFrame (``df``) heeft de volgende kolommen:
 
-    - soil_name : str   – naam van de grondsoort (kolom 'color' uit colors.csv
+    - soil_name : str   – naam van de grondsoort (kolom 'name' uit colors.csv
                           waar kolom 'type' == 'soil')
     - r         : int64 – rood-component van de RGB-kleur (0-255)
     - g         : int64 – groen-component van de RGB-kleur (0-255)

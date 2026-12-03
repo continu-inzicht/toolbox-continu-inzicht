@@ -220,7 +220,9 @@ Zie de [DamLive](../modules/damlive.qmd) pagina voor een voorbeeld.
 
 ##### Gecorrigeerd
 
-Er zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus de tabellen voor DamLive resultaten zijn gelijk aan die van de vorige versie. De fouten waren:
+Er zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden alleen op bij een `.stix` met meer dan één stage of berekening. DamLive schrijft per `.stix` één scenario met één stage en één berekening, dus deze twee correcties hebben geen invloed op de samengevoegde tabellen voor DamLive-resultaten. De fouten waren:
 
 - Stages werden in de grondlagen- en waterspanningstabel herhaald voor elke berekening in het scenario.
 - De grondsoort van een laag werd gezocht op alleen het laag-ID, in de soil-layer collections van alle stages in plaats van die van de eigen stage. Dit gaf alleen een andere uitkomst als twee stages hetzelfde laag-ID gebruiken.
+
+In `data_damlive_soil_color` bevatten `soil_name` en `stb_name` nu de grondsoortnaam uit de kolom `name` van `colors.csv`. De hexkleurcode staat in `color`.
