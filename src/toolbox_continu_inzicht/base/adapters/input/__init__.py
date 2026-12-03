@@ -36,7 +36,11 @@ try:
 except ImportError as e:
     warnings.warn(f"{e}.\n Some features may not be available.")
 
-try:
-    from toolbox_continu_inzicht.base.adapters.input.dam_live import *  # noqa: F403
-except ImportError as e:
-    warnings.warn(f"{e}.\n Some features may not be available.")
+
+def input_damlive_stix(input_config: dict):
+    """Load the STIX adapter when a DamLive STIX input is requested."""
+    from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import (
+        input_damlive_stix as read_stix,
+    )
+
+    return read_stix(input_config)

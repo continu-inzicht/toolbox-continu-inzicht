@@ -14,7 +14,7 @@ Hiermee kan de toolbox zelf damlive op de juiste manier aanroepen.  Meer informa
 
 #### Installeren
 
-Installeer de toolbox met de optionele dependency `dam_live`: `pip install toolbox-continu-inzicht[dam_live]`. Hiermee wordt ook [GEOLib](https://deltares.github.io/GEOLib/) geïnstalleerd, waarmee de toolbox de `.stix` uitvoer van DamLive inleest.
+`UpdateDamLive` kan met de basisinstallatie van de toolbox worden geïmporteerd. Installeer voor het verwerken van de `.stix`-uitvoer de optionele extra `dam_live` met `pip install toolbox-continu-inzicht[dam_live]`. Deze extra installeert [GEOLib](https://deltares.github.io/GEOLib/).
 
 Verifieer of DamLive juist is geïnstalleerd: `...\DamLive.exe --help`.
 

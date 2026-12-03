@@ -1,16 +1,11 @@
 import time
 import warnings
 from datetime import timedelta, timezone
+from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from geolib.models.dstability.internal import (
-    AnalysisTypeEnum,
-    CalculationSettings,
-    Scenario,
-    Stage,
-)
 from matplotlib.patches import Polygon
 from pydantic.dataclasses import dataclass
 from shapely.geometry import LineString, Point, Polygon as ShapelyPolygon
@@ -22,6 +17,9 @@ from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import (
 )
 from toolbox_continu_inzicht.base.base_module import ToolboxBase
 from toolbox_continu_inzicht.base.data_adapter import DataAdapter
+
+if TYPE_CHECKING:
+    from geolib.models.dstability.internal import CalculationSettings, Scenario, Stage
 
 # The toolbox writes DamLive's input time series with `<timeZone>1.0</timeZone>`;
 # DamLive writes its output time series and result file names in that time zone.
@@ -779,7 +777,7 @@ def _hex_naar_rgb(hex_code: str) -> tuple[int, int, int]:
     return r, g, b
 
 
-def _stage_row(scenario: Scenario, stage: Stage) -> dict:
+def _stage_row(scenario: "Scenario", stage: "Stage") -> dict:
     """De stage-kolommen die elke tabel begint."""
     return {
         "stage_id": stage.Id,
@@ -789,13 +787,15 @@ def _stage_row(scenario: Scenario, stage: Stage) -> dict:
     }
 
 
-def _circles(settings: CalculationSettings) -> list[tuple]:
+def _circles(settings: "CalculationSettings") -> list[tuple]:
     """De glijcirkels (center x, center z, straal) die DamLive in de instellingen schreef.
 
     Bishop heeft één cirkel. UpliftVan heeft er twee, waarvan alleen de eerste een
     straal heeft: de tweede raakt dezelfde horizontale lijn (zie `plot_stage`).
     Andere analysetypes geven geen cirkels.
     """
+    from geolib.models.dstability.internal import AnalysisTypeEnum
+
     circles = []
     if (
         settings.AnalysisType == AnalysisTypeEnum.BISHOP

@@ -1,7 +1,21 @@
+from typing import TYPE_CHECKING
+
 from toolbox_continu_inzicht.dam_live.run import UpdateDamLive
-from toolbox_continu_inzicht.dam_live.stix_to_tables import (
-    DamLiveStixToTables,
-    DamLiveStixToTablesMultiple,
-)
+
+if TYPE_CHECKING:
+    from toolbox_continu_inzicht.dam_live.stix_to_tables import (
+        DamLiveStixToTables,
+        DamLiveStixToTablesMultiple,
+    )
 
 __all__ = ["DamLiveStixToTables", "DamLiveStixToTablesMultiple", "UpdateDamLive"]
+
+
+def __getattr__(name: str):
+    # Pydantic needs GEOLib's types when it builds StixFile. Resolve the STIX
+    # exports on demand so UpdateDamLive can be imported with the base installation.
+    if name in {"DamLiveStixToTables", "DamLiveStixToTablesMultiple"}:
+        from toolbox_continu_inzicht.dam_live import stix_to_tables
+
+        return getattr(stix_to_tables, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

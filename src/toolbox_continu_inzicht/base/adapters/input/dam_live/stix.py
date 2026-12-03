@@ -14,19 +14,16 @@ import zipfile
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from geolib.models.dstability.internal import (
-    CalculationSettings,
-    Geometry,
-    PersistableCalculation,
-    PersistableSoil,
-    Scenario,
-    SoilCollection,
-    SoilLayerCollection,
-    Stage,
-    Waternet,
-)
 from pydantic import BaseModel, ValidationError
+
+from toolbox_continu_inzicht.utils.import_functions import import_geolib
+
+if TYPE_CHECKING:
+    from geolib.models.dstability import internal
+else:
+    internal = import_geolib()
 
 # DamLive names its results
 # Dik(<dike>)_Loc(<location>)_Stp(<step>)_Mdl(<model>)_<yyyy-mm-ddTHH_MM_SS>_Pro(<profile>)_result.stix
@@ -56,12 +53,12 @@ class StixFile(BaseModel):
     """
 
     path: Path
-    scenarios: list[Scenario]
-    geometries: list[Geometry]
-    soillayers: list[SoilLayerCollection]
-    soils: SoilCollection
-    waternets: list[Waternet]
-    calculationsettings: list[CalculationSettings]
+    scenarios: list[internal.Scenario]
+    geometries: list[internal.Geometry]
+    soillayers: list[internal.SoilLayerCollection]
+    soils: internal.SoilCollection
+    waternets: list[internal.Waternet]
+    calculationsettings: list[internal.CalculationSettings]
 
     location: str | None = None
     step: int | None = None
@@ -96,19 +93,19 @@ class StixFile(BaseModel):
         try:
             with zipfile.ZipFile(path) as zf:
                 content = {
-                    "scenarios": cls._read_folder(zf, "scenarios", Scenario),
-                    "geometries": cls._read_folder(zf, "geometries", Geometry),
+                    "scenarios": cls._read_folder(zf, "scenarios", internal.Scenario),
+                    "geometries": cls._read_folder(zf, "geometries", internal.Geometry),
                     "soillayers": cls._read_folder(
-                        zf, "soillayers", SoilLayerCollection
+                        zf, "soillayers", internal.SoilLayerCollection
                     ),
                     # Only soils need `drop_nulls`: DAM Engine writes `null` there
                     # for sub-objects GEOLib requires.
                     "soils": cls._read_json(
-                        zf, "soils.json", SoilCollection, drop_nulls=True
+                        zf, "soils.json", internal.SoilCollection, drop_nulls=True
                     ),
-                    "waternets": cls._read_folder(zf, "waternets", Waternet),
+                    "waternets": cls._read_folder(zf, "waternets", internal.Waternet),
                     "calculationsettings": cls._read_folder(
-                        zf, "calculationsettings", CalculationSettings
+                        zf, "calculationsettings", internal.CalculationSettings
                     ),
                 }
         except (zipfile.BadZipFile, KeyError, ValidationError, ValueError) as e:
@@ -168,21 +165,23 @@ class StixFile(BaseModel):
             return [StixFile._drop_nulls(v) for v in value]
         return value
 
-    def stages(self) -> Iterator[tuple[Scenario, Stage]]:
+    def stages(self) -> Iterator[tuple[internal.Scenario, internal.Stage]]:
         """All stages, with the scenario they belong to."""
         for scenario in self.scenarios:
             for stage in scenario.Stages:
                 yield scenario, stage
 
-    def geometry_of(self, stage: Stage) -> Geometry:
+    def geometry_of(self, stage: internal.Stage) -> internal.Geometry:
         """The geometry the stage refers to."""
         return self._by_id(self.geometries, stage.GeometryId, "geometry")
 
-    def soillayers_of(self, stage: Stage) -> SoilLayerCollection:
+    def soillayers_of(self, stage: internal.Stage) -> internal.SoilLayerCollection:
         """The stage's own soil-layer collection."""
         return self._by_id(self.soillayers, stage.SoilLayersId, "soil-layer collection")
 
-    def soil_of_layer(self, stage: Stage, layer_id: str) -> PersistableSoil | None:
+    def soil_of_layer(
+        self, stage: internal.Stage, layer_id: str
+    ) -> internal.PersistableSoil | None:
         """The soil of a layer, looked up in the stage's own soil-layer collection."""
         # find the soil id linked to this layer in the stage's soil-layer collection
         soil_id = None
@@ -199,11 +198,13 @@ class StixFile(BaseModel):
                 return soil
         return None
 
-    def waternet_of(self, stage: Stage) -> Waternet:
+    def waternet_of(self, stage: internal.Stage) -> internal.Waternet:
         """The waternet the stage refers to."""
         return self._by_id(self.waternets, stage.WaternetId, "waternet")
 
-    def settings_of(self, calculation: PersistableCalculation) -> CalculationSettings:
+    def settings_of(
+        self, calculation: internal.PersistableCalculation
+    ) -> internal.CalculationSettings:
         """The calculation settings a calculation refers to."""
         return self._by_id(
             self.calculationsettings,
