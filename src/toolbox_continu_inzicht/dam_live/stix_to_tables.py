@@ -669,12 +669,6 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
             merged_calculations], optioneel gevolgd door [damlive_soil,
             damlive_soil_color].
 
-        Raises
-        ------
-        ValueError
-            Als twee bestanden met dezelfde locatie en hetzelfde tijdstip
-            verschillende grondlagen hebben.
-
         Notes
         -----
         De tabel voor `data_damlive_soil` heeft een vast schema. De rijen van een
@@ -682,7 +676,7 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         en `datetime`. Bestanden met dezelfde locatie en hetzelfde tijdstip, zoals
         Bishop en UpliftVan van één DamLive berekening, delen hun geometrie: hun
         grondlaagrijen worden één keer geschreven. Verschillen ze toch, dan volgt een
-        fout. De kleurentabel hangt alleen van `colors` af en wordt één keer gemaakt.
+        ValueError. De kleurentabel hangt alleen van `colors` af en wordt één keer gemaakt.
         De database-tabellen worden als eerste geschreven, zodat een fout daarin
         geen half geschreven uitvoer achterlaat.
         """
