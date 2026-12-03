@@ -53,6 +53,15 @@ def test_integration_damlive_input(run_damlive_dir, fake_damlive):
     assert (run_damlive_dir / "live.InputTimeSeries.xml").exists()
     assert (run_damlive_dir / "live.ParametersFile.xml").exists()
 
+    # The loads keep their calculation times through both XML writes.
+    time_keys = ["measurement_location_code", "date_time"]
+    written_loads = update_dam_live.data_adapter.input("live.InputTimeSeries")
+    expected_loads = loads_to_moments.df_out[time_keys]
+    pd.testing.assert_frame_equal(
+        written_loads[time_keys].sort_values(time_keys).reset_index(drop=True),
+        expected_loads.sort_values(time_keys).reset_index(drop=True),
+    )
+
     # DamLive is started once, with the project, input, output and parameter files
     execute.assert_called_once()
     cmd = execute.call_args.args[0]

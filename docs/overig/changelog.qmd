@@ -226,3 +226,5 @@ Er zijn twee fouten in het samenvoegen van de tabellen gecorrigeerd. Ze treden a
 - De grondsoort van een laag werd gezocht op alleen het laag-ID, in de soil-layer collections van alle stages in plaats van die van de eigen stage. Dit gaf alleen een andere uitkomst als twee stages hetzelfde laag-ID gebruiken.
 
 In `data_damlive_soil_color` bevatten `soil_name` en `stb_name` nu de grondsoortnaam uit de kolom `name` van `colors.csv`. De hexkleurcode staat in `color`.
+
+De uitvoeradapter `xml_timeseries` zet tijdstippen om naar UTC+1, in overeenstemming met de tijdzone in de XML. Tijdstippen zonder tijdzone worden als UTC geïnterpreteerd. Vóór deze correctie kwamen UTC-tijdstippen bij het inlezen per XML-schrijfstap één uur te vroeg uit. Deze verschuiving werkt door in eerder geschreven XML-uitvoer en de rekenmomenten van DamLive-resultaten die met die invoer zijn berekend.
