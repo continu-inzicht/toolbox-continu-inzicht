@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -125,6 +126,86 @@ def test_database_tables_match_original_with_corrections(
     expected_color["soil_name"] = soil_names
     expected_color["stb_name"] = soil_names
     pd.testing.assert_frame_equal(tables.create_df_damlive_soil_color(), expected_color)
+
+
+@pytest.fixture
+def damlive_soil_database_adapter(run_damlive_dir, monkeypatch):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    dotenv_path = run_damlive_dir / ".env.test"
+    credentials = {
+        "postgresql_host": "localhost",
+        "postgresql_port": "5432",
+        "postgresql_user": "test",
+        "postgresql_password": "test",
+    }
+    for key, value in credentials.items():
+        monkeypatch.setenv(key, value)
+    dotenv_path.write_text(
+        "".join(f"{key}={value}\n" for key, value in credentials.items()),
+        encoding="utf-8",
+    )
+    data_adapter.config.global_variables["dotenv_path"] = dotenv_path
+    data_adapter.config.data_adapters["damlive_soil"].update(
+        {
+            "type": "ci_postgresql_damlive_soil",
+            "database": "continuinzicht",
+            "schema": "test",
+            "measurement_location_id": 37,
+            "parameter_id": 205,
+        }
+    )
+    return data_adapter
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_damlive_soil_database_output_uses_configured_ids(
+    run_damlive_dir, damlive_soil_database_adapter, batch
+):
+    data_adapter = damlive_soil_database_adapter
+    stix_path = result_file(data_adapter, *RESULTS[0])
+    if batch:
+        stix_path = run_damlive_dir / CALC / "Stability" / "Bishop"
+        tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+    else:
+        tables = DamLiveStixToTables(data_adapter=data_adapter)
+    with (
+        data_adapter.temporary_adapter_config("damlive_results", {"path": stix_path}),
+        patch("sqlalchemy.create_engine"),
+        patch.object(pd.DataFrame, "to_sql", autospec=True) as to_sql,
+    ):
+        tables.run(input=["damlive_results", "colors"], output=OUTPUTS)
+
+    to_sql.assert_called_once()
+    rows = to_sql.call_args.args[0]
+    assert to_sql.call_args.kwargs["name"] == "data_damlive_soil"
+    assert rows["measuringstationid"].unique().tolist() == [37]
+    assert rows["parameterid"].unique().tolist() == [205]
+    assert rows["datetime"].nunique() == (2 if batch else 1)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "error"),
+    [
+        ("measurement_location_id", None, KeyError),
+        ("parameter_id", None, KeyError),
+        ("measurement_location_id", True, ValueError),
+        ("parameter_id", 205.5, ValueError),
+    ],
+)
+def test_damlive_soil_database_output_requires_integer_ids(
+    damlive_soil_database_adapter, setting, value, error
+):
+    data_adapter = damlive_soil_database_adapter
+    options = data_adapter.config.data_adapters["damlive_soil"]
+    if value is None:
+        del options[setting]
+    else:
+        options[setting] = value
+
+    with patch("sqlalchemy.create_engine") as create_engine:
+        with pytest.raises(error, match=setting):
+            data_adapter.output("damlive_soil", pd.DataFrame({"itemid": [1]}))
+    create_engine.assert_not_called()
 
 
 def test_datetime_falls_back_to_now_without_damlive_timestamp(run_damlive_dir):

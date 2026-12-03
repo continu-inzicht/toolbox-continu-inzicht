@@ -17,6 +17,8 @@ Gebruik (yaml config voorbeeld):
     type: ci_postgresql_damlive_soil
     database: "continuinzicht"
     schema: "continuinzicht_demo_damlive"
+    measurement_location_id: 1
+    parameter_id: 200
 
     type: ci_postgresql_damlive_soil_color
     database: "continuinzicht"
@@ -42,10 +44,10 @@ def output_ci_postgresql_damlive_soil(
     Schrijft grondlaagdata voor DAMlive naar de Continu Inzicht database
     (tabel: data_damlive_soil).
 
+    De adapter vult `measuringstationid` en `parameterid` voor alle rijen met
+    `measurement_location_id` en `parameter_id` uit de uitvoerconfiguratie.
     Het verwachte DataFrame (``df``) heeft de volgende kolommen:
 
-    - measuringstationid : int64  – altijd 1
-    - parameterid        : int64  – altijd 200
     - itemid             : int64  – uniek laag-ID (= layer_id uit geometries)
     - layername          : str    – naam van de grondsoort (uit soils.name)
     - soils.color        : str    – leeg laten (None / NaN)
@@ -60,6 +62,8 @@ def output_ci_postgresql_damlive_soil(
         type: ci_postgresql_damlive_soil
         database: "continuinzicht"
         schema: "continuinzicht_demo_damlive"
+        measurement_location_id: 1
+        parameter_id: 200
 
     Parameters
     ----------
@@ -67,17 +71,18 @@ def output_ci_postgresql_damlive_soil(
         Configuratiedict met database-verbindingsgegevens en schema/tabel-naam.
         Verwachte sleutels in .env: postgresql_user, postgresql_password,
         postgresql_host, postgresql_port.
-        Verwachte sleutels in yaml: database, schema.
+        Verwachte sleutels in yaml: database, schema, measurement_location_id,
+        parameter_id. Beide ID's zijn gehele getallen.
     df : pd.DataFrame
         DataFrame met de grondlaagdata (zie kolombeschrijving hierboven).
-        Gebruik :func:`bouw_df_damlive_soil` om dit DataFrame aan te maken.
+        Gebruik :meth:`DamLiveStixToTables.create_df_damlive_soil` om dit DataFrame aan te maken.
 
     Raises
     ------
     KeyError
         Als verplichte configuratiesleutels ontbreken.
     ValueError
-        Als het DataFrame leeg is.
+        Als het DataFrame leeg is of een geconfigureerd ID geen geheel getal is.
     """
     if df.empty:
         raise ValueError(
@@ -95,6 +100,8 @@ def output_ci_postgresql_damlive_soil(
         "postgresql_host",
         "postgresql_port",
         "database",
+        "measurement_location_id",
+        "parameter_id",
     ]
     ontbrekend = [k for k in verplichte_sleutels if k not in output_config]
     if ontbrekend:
@@ -102,6 +109,16 @@ def output_ci_postgresql_damlive_soil(
             f"De volgende verplichte sleutels ontbreken in output_config: {ontbrekend}. "
             "Controleer het .env-bestand en de yaml-configuratie."
         )
+
+    df_soil = df.drop(columns=["measuringstationid", "parameterid"], errors="ignore")
+    for setting, column in (
+        ("parameter_id", "parameterid"),
+        ("measurement_location_id", "measuringstationid"),
+    ):
+        value = output_config[setting]
+        if type(value) is not int:
+            raise ValueError(f"{setting} moet een geheel getal zijn.")
+        df_soil.insert(0, column, value)
 
     url = (
         f"postgresql://{output_config['postgresql_user']}"
@@ -113,7 +130,7 @@ def output_ci_postgresql_damlive_soil(
     engine = sqlalchemy.create_engine(url)
 
     try:
-        df.to_sql(
+        df_soil.to_sql(
             name=table,
             con=engine,
             schema=schema,

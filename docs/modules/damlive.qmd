@@ -179,6 +179,29 @@ with data_adapter.temporary_adapter_config("damlive_results", {"path": str(stix.
     )
 ```
 
+#### Grondlagen naar de Continu Inzicht database schrijven
+
+Voeg de volgende twee uitvoeradapters toe aan `DataAdapter` in je configuratie. Vul bij `damlive_soil` het meetlocatie-ID (`measurement_location_id`) en parameter-ID (`parameter_id`) van je Continu Inzicht database in.
+
+```yaml
+DataAdapter:
+  damlive_soil:
+    type: ci_postgresql_damlive_soil
+    database: continuinzicht
+    schema: continuinzicht_demo_damlive
+    measurement_location_id: 1
+    parameter_id: 200
+
+  damlive_soil_color:
+    type: ci_postgresql_damlive_soil_color
+    database: continuinzicht
+    schema: continuinzicht_demo_damlive
+```
+
+Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De uitvoeradapter schrijft het opgegeven paar als `measuringstationid` en `parameterid` naar alle grondlaagrijen in één schrijfopdracht. Gebruik een aparte uitvoerconfiguratie per combinatie van meetlocatie en parameter.
+
+Met de standaard `if_exists: replace` vervangt elke schrijfopdracht de doeltabel. Stel bij `damlive_soil` `if_exists: append` in als je grondlaagrijen uit eerdere schrijfopdrachten wilt behouden, bijvoorbeeld na het schrijven van verschillende meetlocaties.
+
 #### Rekenresultaten koppelen
 
 De rekenresultaten, zoals de stabiliteitsfactor `StabilityInsideFactor`, staan niet in het `.stix` bestand maar in de uitvoer van DamLive: de FEWS XML uitvoer die `UpdateDamLive` naar zijn output schrijft, of een andere bron met dezelfde kolommen. Koppel ze aan een `.stix` bestand op `StixFile.location` en `StixFile.timestamp`. `timestamp` staat in UTC+1 (`DAMLIVE_TIMEZONE`), de uitvoer in de toolbox in UTC:
