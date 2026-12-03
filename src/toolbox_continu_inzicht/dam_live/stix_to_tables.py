@@ -135,12 +135,14 @@ class DamLiveStixToTables(ToolboxBase):
         self.df_colors = self.data_adapter.input(input[1])
         self.build_tables()
 
-        self.data_adapter.output(output[0], self.df_merged_soils)
-        self.data_adapter.output(output[1], self.df_merged_waternet)
-        self.data_adapter.output(output[2], self.df_merged_calculations)
+        # the database tables first: their adapters check the most configuration,
+        # so an error there leaves no partial output
         if len(output) > 3:
             self.data_adapter.output(output[3], self.create_df_damlive_soil())
             self.data_adapter.output(output[4], self.create_df_damlive_soil_color())
+        self.data_adapter.output(output[0], self.df_merged_soils)
+        self.data_adapter.output(output[1], self.df_merged_waternet)
+        self.data_adapter.output(output[2], self.df_merged_calculations)
 
     def build_tables(self) -> None:
         """
@@ -667,6 +669,12 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
             merged_calculations], optioneel gevolgd door [damlive_soil,
             damlive_soil_color].
 
+        Raises
+        ------
+        ValueError
+            Als twee bestanden met dezelfde locatie en hetzelfde tijdstip
+            verschillende grondlagen hebben.
+
         Notes
         -----
         De tabel voor `data_damlive_soil` heeft een vast schema. De rijen van een
@@ -675,12 +683,8 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         Bishop en UpliftVan van één DamLive berekening, delen hun geometrie: hun
         grondlaagrijen worden één keer geschreven. Verschillen ze toch, dan volgt een
         fout. De kleurentabel hangt alleen van `colors` af en wordt één keer gemaakt.
-
-        Raises
-        ------
-        ValueError
-            Als twee bestanden met dezelfde locatie en hetzelfde tijdstip
-            verschillende grondlagen hebben.
+        De database-tabellen worden als eerste geschreven, zodat een fout daarin
+        geen half geschreven uitvoer achterlaat.
         """
         stix_files = _read_stix_input(self.data_adapter, input[0])
         self.df_colors = self.data_adapter.input(input[1])
@@ -716,19 +720,18 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         self.df_merged_soils = pd.concat(soils, ignore_index=True)
         self.df_merged_waternet = pd.concat(waternets, ignore_index=True)
         self.df_merged_calculations = pd.concat(calculations, ignore_index=True)
+        # the database tables first: a conflict between files or an error in their
+        # adapters' configuration then leaves no partial output
         if write_database_tables:
-            # before writing anything, so a conflict leaves no partial output
             df_damlive_soil = _one_soil_table_per_moment(damlive_soils)
-
-        self.data_adapter.output(output[0], self.df_merged_soils)
-        self.data_adapter.output(output[1], self.df_merged_waternet)
-        self.data_adapter.output(output[2], self.df_merged_calculations)
-        if write_database_tables:
             df_damlive_soil_color = DamLiveStixToTables(
                 data_adapter=self.data_adapter, df_colors=self.df_colors
             ).create_df_damlive_soil_color()
             self.data_adapter.output(output[3], df_damlive_soil)
             self.data_adapter.output(output[4], df_damlive_soil_color)
+        self.data_adapter.output(output[0], self.df_merged_soils)
+        self.data_adapter.output(output[1], self.df_merged_waternet)
+        self.data_adapter.output(output[2], self.df_merged_calculations)
 
 
 def _one_soil_table_per_moment(soil_tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
@@ -765,7 +768,9 @@ def _one_soil_table_per_moment(soil_tables: dict[str, pd.DataFrame]) -> pd.DataF
                 "hetzelfde tijdstip maar andere grondlagen. data_damlive_soil kan "
                 "ze niet uit elkaar houden."
             )
-    return pd.concat([soil for _, soil in per_moment.values()], ignore_index=True)
+    # all tables empty: pass them on, so the soil output reports the empty table
+    kept = [soil for _, soil in per_moment.values()] or list(soil_tables.values())
+    return pd.concat(kept, ignore_index=True)
 
 
 def _read_stix_input(data_adapter: DataAdapter, input_name: str) -> StixCollection:

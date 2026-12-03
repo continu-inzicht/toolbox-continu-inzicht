@@ -87,7 +87,8 @@ def output_ci_postgresql_damlive_soil(
         Als verplichte configuratiesleutels of de kolom `location` ontbreken, of
         als `measurement_location_ids` een DamLive-locatie niet kent.
     ValueError
-        Als het DataFrame leeg is of een geconfigureerd ID geen geheel getal is.
+        Als het DataFrame leeg is, een rij geen DamLive-locatie heeft of een
+        geconfigureerd ID geen geheel getal is.
     """
     if df.empty:
         raise ValueError(
@@ -140,6 +141,12 @@ def output_ci_postgresql_damlive_soil(
     if "location" not in df:
         raise KeyError(
             "Het DataFrame mist de kolom 'location' met de DamLive-locatie per rij."
+        )
+    if df["location"].isna().any():
+        raise ValueError(
+            "Grondlaagrijen zonder DamLive-locatie: de naam van het `.stix` bestand "
+            "volgt de naamgeving van DamLive niet, dus measurement_location_ids kan "
+            "er geen meetlocatie-ID aan koppelen."
         )
     unknown = [loc for loc in df["location"].unique() if loc not in station_ids]
     if unknown:

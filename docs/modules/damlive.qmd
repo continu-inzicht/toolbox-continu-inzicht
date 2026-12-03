@@ -200,7 +200,7 @@ DataAdapter:
     schema: continuinzicht_demo_damlive
 ```
 
-Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De grondlaagtabel heeft een kolom `location` met de DamLive-locatie. De uitvoeradapter vervangt die door het meetlocatie-ID uit `measurement_location_ids` (`measuringstationid`) en vult `parameterid` met `parameter_id`. Een DamLive-locatie die niet in `measurement_location_ids` staat geeft een fout. Zo kan `DamLiveStixToTablesMultiple` de map `{project_naam}.Calc` met alle locaties in één keer schrijven.
+Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De grondlaagtabel heeft een kolom `location` met de DamLive-locatie. De uitvoeradapter vervangt die door het meetlocatie-ID uit `measurement_location_ids` (`measuringstationid`) en vult `parameterid` met `parameter_id`. Een DamLive-locatie die niet in `measurement_location_ids` staat geeft een fout, net als een `.stix` bestand waarvan de naam de naamgeving van DamLive niet volgt: dat heeft geen locatie. De database-tabellen worden als eerste geschreven, zodat zo'n fout geen half geschreven uitvoer achterlaat. Zo kan `DamLiveStixToTablesMultiple` de map `{project_naam}.Calc` met alle locaties in één keer schrijven.
 
 `data_damlive_soil` herkent de rijen van een bestand aan meetlocatie en tijdstip. Bishop en UpliftVan van dezelfde locatie en hetzelfde tijdstip delen hun geometrie; `DamLiveStixToTablesMultiple` schrijft die grondlagen één keer. Verschillen de grondlagen toch, dan volgt een fout.
 

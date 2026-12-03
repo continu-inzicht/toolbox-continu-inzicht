@@ -199,6 +199,25 @@ def test_damlive_soil_database_output_maps_the_location_to_its_station(
     assert rows["datetime"].nunique() == 1
 
 
+@pytest.mark.parametrize("multiple", [False, True])
+def test_unmapped_location_writes_no_output(
+    run_damlive_dir, damlive_soil_database_adapter, multiple
+):
+    data_adapter = damlive_soil_database_adapter
+    config = data_adapter.config.data_adapters["damlive_soil"]
+    del config["measurement_location_ids"]["PU0021_87074-1_DWP002"]
+    if multiple:
+        tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+        stix_path = CALC
+    else:
+        tables = DamLiveStixToTables(data_adapter=data_adapter)
+        stix_path = result_file(data_adapter, *RESULTS[2])
+
+    with pytest.raises(KeyError, match="PU0021_87074-1_DWP002"):
+        write_soil_to_database(data_adapter, tables, stix_path)
+    assert not (run_damlive_dir / "hidden_merged_soil.csv").exists()
+
+
 def test_multiple_writes_each_location_under_its_own_station(
     run_damlive_dir, damlive_soil_database_adapter
 ):
@@ -248,6 +267,20 @@ def test_damlive_soil_database_output_requires_ids_for_every_location(
     with patch("sqlalchemy.create_engine") as create_engine:
         with pytest.raises(error, match=match):
             data_adapter.output("damlive_soil", soil)
+    create_engine.assert_not_called()
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_damlive_soil_database_output_requires_a_damlive_location(
+    damlive_soil_database_adapter, missing
+):
+    # a .stix whose name doesn't follow DamLive's naming has no location;
+    # read back from a csv, the missing location is NaN
+    soil = pd.DataFrame({"location": [missing], "itemid": [1]})
+
+    with patch("sqlalchemy.create_engine") as create_engine:
+        with pytest.raises(ValueError, match="naamgeving van DamLive"):
+            damlive_soil_database_adapter.output("damlive_soil", soil)
     create_engine.assert_not_called()
 
 
