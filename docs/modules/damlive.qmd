@@ -14,6 +14,8 @@ Hiermee kan de toolbox zelf damlive op de juiste manier aanroepen.  Meer informa
 
 #### Installeren
 
+`UpdateDamLive` kan met de basisinstallatie van de toolbox worden geïmporteerd. Installeer voor het verwerken van de `.stix`-uitvoer de optionele extra `dam_live` met `pip install toolbox-continu-inzicht[dam_live]`. Deze extra installeert [GEOLib](https://deltares.github.io/GEOLib/).
+
 Verifieer of DamLive juist is geïnstalleerd: `...\DamLive.exe --help`.
 
 
@@ -37,9 +39,9 @@ Deze opzet is getest met DamLive versie `26.1.0.7015`.
 
 Om DamLive te gebruiken moet een `{project_naam}.damx` bestand beschikbaar zijn, dit is uitvoer van een [`Dam stabiliteit`](https://publicwiki.deltares.nl/spaces/DAM/pages/166462239/Aanmaken+DAM+Live+project) berekening. Ook moet een map met de stix bestanden: `{project_naam}.geometries2D` waar in het `.damx` bestand naar wordt verwezen. Deze moeten beide in de `root_dir` staan. De projectnaam moet meegeven worden in de opties van de configuraties, in het configuratie voorbeeld is `project_naam`:  `WV2030_Purmer`.  De logging van `DamLive.exe` kan worden terug gegeven aan de gebruiker, dit is in het voorbeeld terug te vinden.
 
-Om DamLive te runnen moeten twee data adapters worden doorgegeven: grondwaterstanden en parameters. De waterstanden moeten voldoen aan het schema voor belastingen, zie ook de module over[belastingen](modules\belastingen.qmd). De parameters zijn specifiek voor DamLive, deze moet bevatten `parameter_names` en `parameter_values`. Bij het voorbeeld staan twee smaken: Bishop en UpliftVan, deze zijn vanuit DamLive xml bestanden, maar zijn in de Toolbox Continu Inzicht csv bestanden. In de csv bestanden in het scheidingsteken`_`, waarbij `<CalculationModules><StabilityInside>` opgeslagen wordt de parameter naam: `CalculationModules_StabilityInside`.
+Om DamLive te runnen moeten twee data adapters worden doorgegeven: grondwaterstanden en parameters. De waterstanden moeten voldoen aan het schema voor belastingen, zie ook de module over [belastingen](belastingen.qmd). De parameters zijn specifiek voor DamLive, deze moet bevatten `parameter_names` en `parameter_values`. Bij het voorbeeld staan twee smaken: Bishop en UpliftVan, deze zijn vanuit DamLive xml bestanden, maar zijn in de Toolbox Continu Inzicht csv bestanden. In de csv bestanden in het scheidingsteken`_`, waarbij `<CalculationModules><StabilityInside>` opgeslagen wordt de parameter naam: `CalculationModules_StabilityInside`.
 
-De uitvoer van de berekening zijn `.stix` bestanden, deze kunnen met `UpdateDamLive.unzip_damlive_results` uitgepakt worden naar een verzameling van `.json` bestanden. De json bestanden vormen de input voor de functie `CombineDamLiveResults` hieronder beschreven.
+DamLive schrijft twee soorten uitvoer. De stabiliteitsfactoren en glijcirkels per locatie en tijdstap staan in de FEWS XML uitvoer `live.OutputTimeSeries.xml` in de `root_dir`. De toolbox leest dit bestand in en schrijft het naar de opgegeven output (in het voorbeeld `output_file`). Elke berekening overschrijft `live.OutputTimeSeries.xml`; bewaar de output dus als je meerdere berekeningen wilt gebruiken. Daarnaast schrijft DamLive per locatie en tijdstap een `.stix` bestand met de schematisatie in de map `{project_naam}.Calc` in de `root_dir`. Deze `.stix` bestanden vormen de input voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`, hieronder beschreven.
 
 ::: {.panel-tabset}
 ## Configuratie
@@ -89,15 +91,21 @@ update_dam_live.data_adapter.init_logging(re_initialize=True)
 update_dam_live.run(
     input=["waterstanden_xml_uur", "parameters_bishop_csv"], output="output_file"
 )
-
-update_dam_live.unzip_damlive_results()
 ```
 :::
 
 ### Verwerken output
 
-Met de uitgepakte `.stix` bestanden zijn een verzameling van json bestanden. Deze kunnen met de functie `CombineDamLiveResults` gecombineerd worden tot 3 tabellen. Als de `root_dir` goed staat naar de uitgepakte stix map, dan is de onderstaande configuratie voldoende. Een uitzondering is het kleuren schema, deze kan een map hoger dan de stix bestanden worden geplaatst. Hier kan een mapping worden gemaakt met de kollomen: `type`,`name`,`color`, om het figuur weer te geven.
-Deze tabellen kunnen direct worden gevisualiseerd met `CombineDamLiveResults.plot_stage` of opgeslagen en later worden getoond.
+De `.stix` bestanden van DamLive worden ingelezen met het data adapter type `damlive_stix`. Dit type verwijst naar één `.stix` bestand of naar een map: in een map worden alle `*_result.stix` bestanden gezocht, ook in submappen. Zo kan direct naar de map `{project_naam}.Calc` van DamLive worden verwezen.
+
+Het resultaat, hieronder de stix-input genoemd, is een DataFrame met één rij per `.stix` bestand en de kolommen `stix_name`, `stix_path`, `content`, `location`, `timestamp`, `step` en `calculation_model`. `stix_name` is het pad relatief aan de invoermap, zonder extensie, bijvoorbeeld `Stability/Bishop/<bestandsnaam>`. Bij invoer van één bestand is het de bestandsnaam zonder extensie. `stix_path` is het absolute pad en `content` de inhoud van het bestand, als bytes. Het bestand wordt pas uitgepakt in `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`, die de schematisatie lezen als [GEOLib](https://deltares.github.io/GEOLib/) objecten. Uit de bestandsnaam van DamLive worden `location`, `timestamp`, `step` en `calculation_model` gehaald. `timestamp` is het rekenmoment zoals in de bestandsnaam, zonder tijdzone. De toolbox zet tijdstippen in de XML-invoer voor DamLive om naar UTC+1 (`<timeZone>1.0</timeZone>`). Tijdstippen zonder tijdzone worden daarbij als UTC geïnterpreteerd. DamLive gebruikt UTC+1 in de bestandsnamen en de FEWS XML-uitvoer van deze workflow. Voor bestanden die de naamgeving van DamLive niet volgen zijn deze kolommen leeg.
+
+::: {.callout-warning}
+Een DamLive "result" `.stix` bevat geen rekenresultaten, alleen de schematisatie en de glijcirkel. De stabiliteitsfactoren staan in de FEWS XML uitvoer van DamLive, zie [Configuratie](#configuratie).
+:::
+
+De functie `DamLiveStixToTables` voegt de onderdelen van één `.stix` bestand samen tot 3 tabellen: per stage de grondlagen met hun grondsoort, de waterspanningslijnen en de rekeninstellingen met de glijcirkel. In een configuratie kan `path` van de `.stix` input daarvoor direct naar één bestand wijzen, zoals hieronder; `run()` leest dan alleen dat bestand. Eén resultaat uit een map kiezen kan ook, zie [Alle resultaten van een berekening](#alle-resultaten-van-een-berekening). Voor het figuur is een kleurenschema nodig: een tabel met de kolommen `type`,`name`,`color`.
+Deze tabellen kunnen direct worden gevisualiseerd met `DamLiveStixToTables.plot_stage` of opgeslagen en later worden getoond.
 Een voorbeeld hier van is het volgende figuur:
 ![Figuur van een damlive resultaat](../assets/damlive_plot.png)
 
@@ -105,36 +113,16 @@ Een voorbeeld hier van is het volgende figuur:
 ## Configuratie
 ```yaml
 GlobalVariables:
-  rootdir: "data_sets/unpacked_stix_file"
+  rootdir: "data_sets"
 
 DataAdapter:
-  scenario:
-    type: stages
-    path: scenarios
-
-  geometries:
-    type: geometries
-    path: geometries
-
-  soillayers:
-    type: soillayers
-    path: soillayers
-
-  soils:
-    type: soils
-    path: soils.json
-
-  waternets:
-    type: waternets
-    path: waternets
-
-  calculationsettings:
-    type: calculationsettings
-    path: calculationsettings
+  damlive_result:
+    type: damlive_stix
+    path: WV2030_Purmer.Calc/Stability/Bishop/Dik(dike)_Loc(PU0013_87074-1_DWP001)_Stp(1)_Mdl(Bishop)_2024-11-06T08_00_00_Pro(PU0013_87074-1_DWP001_stix)_result.stix
 
   colors:
     type: csv
-    relative_file: data_sets/colors.csv
+    path: colors.csv
 
   merge_soil:
     type: csv
@@ -151,33 +139,120 @@ DataAdapter:
 ## Code
 ```python
 from toolbox_continu_inzicht import Config, DataAdapter
-from toolbox_continu_inzicht.dam_live import CombineDamLiveResults
+from toolbox_continu_inzicht.dam_live import DamLiveStixToTables
 
 config = Config(config_path="config.yaml")
 config.lees_config()
 data_adapter = DataAdapter(config=config)
 
-combine_damlive_results = CombineDamLiveResults(data_adapter=data_adapter)
+stix_to_tables = DamLiveStixToTables(data_adapter=data_adapter)
 
-combine_damlive_results.run(
-    input=[
-        "scenario",
-        "geometries",
-        "soils",
-        "soillayers",
-        "waternets",
-        "calculationsettings",
-        "colors",
-    ],
+stix_to_tables.run(
+    input=["damlive_result", "colors"],
     output=["merge_soil", "merge_waternet", "merge_calculations"],
 )
 
 # optioneel
-stage_id = list(combine_damlive_results.df_merged_soils.stage_id.unique())
-fig, ax = combine_damlive_results.plot_stage(
-    stage_id=int(stage_id[0]),
+stage_id = stix_to_tables.df_merged_soils["stage_id"].iloc[0]
+fig, ax = stix_to_tables.plot_stage(
+    stage_id=stage_id,
     xlim=(0, 65),
     ylim=(-15, 6),
 )
 ```
 :::
+
+#### Alle resultaten van een berekening
+
+`DamLiveStixToTablesMultiple` maakt dezelfde tabellen voor alle `.stix` bestanden in een map, zoals `{project_naam}.Calc`, en zet ze onder elkaar. Elke rij begint met de kolommen `stix_name`, `location`, `timestamp`, `step` en `calculation_model` uit de stix-input, zodat te zien is uit welk bestand de rij komt. Die kolommen zijn nodig omdat elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en berekeningen. De input en output zijn dezelfde als bij `DamLiveStixToTables`; de `.stix` input wijst hier naar de map.
+
+Elk bestand van een DamLive berekening hoort een `location` en `timestamp` te hebben. Ontbreekt een van beide in de stix-input, bijvoorbeeld bij een bestand dat de naamgeving van DamLive niet volgt, dan geeft `DamLiveStixToTablesMultiple` zonder database-tabellen per bestand een waarschuwing (`UserWarning`) en blijven die kolommen leeg. Worden ook de database-tabellen geschreven (zie [hieronder](#grondlagen-naar-de-continu-inzicht-database-schrijven)), dan volgt een `ValueError` die het eerste bestand zonder `location` of `timestamp` noemt, voordat er iets geschreven is.
+
+Om één resultaat uit de map te plotten, kies de rij op locatie en tijd met een pandas-filter, en geef die rij met `set_dataframe_adapter` mee als input van het type `python`. Het bestand zit al in de kolom `content` en wordt niet opnieuw van schijf gelezen. Rekenen Bishop en UpliftVan op dezelfde locatie en hetzelfde tijdstip, filter dan ook op `calculation_model`. Zie het voorbeeld in [notebook 9](../examples/notebooks/9.dam_live_parse.ipynb):
+
+```python
+df_stix = data_adapter.input("damlive_results")  # de map {project_naam}.Calc
+df_selected = df_stix[
+    (df_stix["location"] == "PU0013_87074-1_DWP001")
+    & (df_stix["timestamp"] == "2024-11-06T08:00:00")
+]
+data_adapter.set_dataframe_adapter("damlive_selected", df_selected, if_not_exist="create")
+
+stix_to_tables.run(
+    input=["damlive_selected", "colors"],
+    output=["merge_soil", "merge_waternet", "merge_calculations"],
+)
+```
+
+#### `.stix` bestanden uit een andere bron
+
+`DamLiveStixToTables` en `DamLiveStixToTablesMultiple` werken met elke input die een DataFrame geeft met de kolommen `stix_name` (een unieke naam per bestand) en `content` (de inhoud van het `.stix` bestand, als bytes). Staan de bestanden niet op schijf, maar bijvoorbeeld als bytes in een database, geef dan zo'n DataFrame mee met `set_dataframe_adapter`, als input van het type `python`. De kolommen `stix_path`, `location`, `timestamp`, `step` en `calculation_model` zijn optioneel. Vul ze uit je eigen gegevens, of met `DamLiveMetadata.from_name` als de namen de naamgeving van DamLive volgen:
+
+```python
+from dataclasses import asdict
+
+import pandas as pd
+
+from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import DamLiveMetadata
+
+# names en contents: de namen en de inhoud (bytes) van de .stix bestanden
+df_stix = pd.DataFrame(
+    [
+        {"stix_name": name, "content": content, **asdict(DamLiveMetadata.from_name(name))}
+        for name, content in zip(names, contents)
+    ]
+)
+data_adapter.set_dataframe_adapter("damlive_results", df_stix, if_not_exist="create")
+```
+
+#### Grondlagen naar de Continu Inzicht database schrijven
+
+Voeg de volgende twee uitvoeradapters toe aan `DataAdapter` in je configuratie. Vul bij `damlive_soil` het parameter-ID (`parameter_id`) van je Continu Inzicht database in, en per DamLive-locatie het meetlocatie-ID (`measurement_location_ids`). De DamLive-locatie is de kolom `location` van de stix-input (`StixFile.metadata.location`), bij het input type `damlive_stix` de locatie uit de bestandsnaam.
+
+```yaml
+DataAdapter:
+  damlive_soil:
+    type: ci_postgresql_damlive_soil
+    database: continuinzicht
+    schema: continuinzicht_demo_damlive
+    parameter_id: <parameter-id>
+    measurement_location_ids:
+      PU0013_87074-1_DWP001: <meetlocatie-id>
+      PU0021_87074-1_DWP002: <meetlocatie-id>
+
+  damlive_soil_color:
+    type: ci_postgresql_damlive_soil_color
+    database: continuinzicht
+    schema: continuinzicht_demo_damlive
+```
+
+Voeg `damlive_soil` en `damlive_soil_color` in die volgorde toe na de drie bestaande namen in `output` van `run()`. Dit werkt voor `DamLiveStixToTables` en `DamLiveStixToTablesMultiple`. De grondlaagtabel heeft een kolom `location` met de DamLive-locatie. De uitvoeradapter zet daarbij het meetlocatie-ID uit `measurement_location_ids` in `measuringstationid`, schrijft de DamLive-locatie in `damlivelocation` en vult `parameterid` met `parameter_id`. Een DamLive-locatie die niet in `measurement_location_ids` staat geeft een fout, net als een `.stix` bestand zonder `location` of `timestamp` in de stix-input, zoals een bestand waarvan de naam de naamgeving van DamLive niet volgt. De database-tabellen worden als eerste geschreven, zodat zo'n fout geen half geschreven uitvoer achterlaat. Zo kan `DamLiveStixToTablesMultiple` de map `{project_naam}.Calc` met alle locaties in één keer schrijven.
+
+`data_damlive_soil` herkent de rijen van een bestand aan DamLive-locatie (`damlivelocation`) en tijdstip. Zo blijven ook DamLive-profielen met hetzelfde meetlocatie-ID uit elkaar. Met `if_exists: append` moet de kolom `damlivelocation` in de bestaande tabel staan. Bishop en UpliftVan van dezelfde locatie en hetzelfde tijdstip delen hun geometrie; `DamLiveStixToTablesMultiple` schrijft die grondlagen één keer. Verschillen de grondlagen toch, dan volgt een fout.
+
+Met de standaard `if_exists: replace` vervangt elke schrijfopdracht de doeltabel. Stel bij `damlive_soil` `if_exists: append` in als je grondlaagrijen uit eerdere schrijfopdrachten wilt behouden, bijvoorbeeld na het schrijven van verschillende rekenmomenten.
+
+#### Rekenresultaten koppelen
+
+De rekenresultaten, zoals de stabiliteitsfactor `StabilityInsideFactor`, staan niet in het `.stix` bestand maar in de uitvoer van DamLive: de FEWS XML uitvoer die `UpdateDamLive` naar zijn output schrijft, of een andere bron met dezelfde kolommen. Koppel ze aan een `.stix` bestand op `location` en `timestamp` in `StixFile.metadata`. `timestamp` staat in UTC+1 (`DAMLIVE_TIMEZONE`), de uitvoer in de toolbox in UTC:
+
+```python
+import pandas as pd
+
+from toolbox_continu_inzicht.dam_live.stix_to_tables import DAMLIVE_TIMEZONE
+
+df_output = data_adapter.input("output_file")  # uitvoer van UpdateDamLive
+date_time = pd.to_datetime(df_output["date_time"], utc=True)
+
+metadata = stix_to_tables.stix.metadata
+moment = pd.Timestamp(metadata.timestamp, tz=DAMLIVE_TIMEZONE)
+df_result = df_output[
+    (df_output["measurement_location_code"] == metadata.location)
+    & (date_time == moment)
+]
+stability_factor = df_result.set_index("parameter_code").loc[
+    "StabilityInsideFactor", "value"
+]
+```
+
+Bij `DamLiveStixToTablesMultiple` gaat dit op dezelfde manier met de kolommen `location` en `timestamp` van de tabellen.

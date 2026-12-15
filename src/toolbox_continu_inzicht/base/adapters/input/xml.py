@@ -1,6 +1,27 @@
+import hashlib
 import pandas as pd
 import xml.etree.ElementTree as ET
 import datetime
+
+
+def _stable_id(code: str) -> int:
+    """Vast ID uit een code: gelijk in elke run, op elke machine en Python-versie.
+
+    Het ID is verzonnen: het hoort bij geen meetlocatie of parameter in de Continu
+    Inzicht database en is alleen bruikbaar binnen de toolbox, zoals in
+    `LoadsToMoments`.
+    """
+    # TODO: tijdelijke oplossing, later goed oplossen. De XML bevat alleen codes,
+    # geen ID's. Deze verzonnen ID's kunnen botsen (twee codes, één ID) en komen
+    # niet overeen met de ID's in de Continu Inzicht database. Mogelijke oplossingen:
+    # - geef alleen de codes terug en laat `LoadsToMoments` groeperen op
+    #   `measurement_location_code` in plaats van `measurement_location_id`
+    #   (ook het schema daar aanpassen);
+    # - maak de ID's optioneel en geef ze alleen door waar de bron ze heeft (FEWS,
+    #   Waterinfo, Matroos);
+    # - laat de configuratie codes aan echte ID's koppelen, zoals
+    #   `measurement_location_ids` bij `ci_postgresql_damlive_soil`.
+    return int(hashlib.sha256(code.encode("utf-8")).hexdigest(), 16) % 10**7
 
 
 def input_xml_timeseries(input_config: dict) -> pd.DataFrame:
@@ -61,10 +82,10 @@ def input_xml_timeseries(input_config: dict) -> pd.DataFrame:
         for location in df["measurement_location_code"].unique():
             df.loc[
                 df["measurement_location_code"] == location, "measurement_location_id"
-            ] = int(hash(location) % 10**7)
+            ] = _stable_id(location)
         for parameter in df["parameter_code"].unique():
-            df.loc[df["parameter_code"] == parameter, "parameter_id"] = int(
-                hash(parameter) % 10**7
+            df.loc[df["parameter_code"] == parameter, "parameter_id"] = _stable_id(
+                parameter
             )
         df["measurement_location_id"] = df["measurement_location_id"].astype("int64")
         df["parameter_id"] = df["parameter_id"].astype("int64")

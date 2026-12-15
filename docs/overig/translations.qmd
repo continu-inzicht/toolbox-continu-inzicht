@@ -3,8 +3,8 @@ title: "Vertalingen"
 ---
 
 De afspraak bij het ontwikkelen van toolbox continu inzicht is dat alles voor de gebruiker beschikbaar is in het Nederlands.
-De code zelf is echter in het Engels geschreven. Alle documentatie, errors en warnings zijn wel in het Engels.
-Om hier bij te helpen is een tabel opgesteld om bij te helpen.
+De code zelf is echter in het Engels geschreven. Alle documentatie, errors en warnings zijn wel in het Nederlands.
+Om hierbij te helpen is de onderstaande tabel opgesteld.
 
 |Nederlands|Engels|
 |-|-|
@@ -23,8 +23,15 @@ Om hier bij te helpen is een tabel opgesteld om bij te helpen.
 |Dijk trajectdeel|Dike segment|
 |Overstromingskans gebied|Dikesystem|
 |Bres|Breach|
-|Waterdepth|Waterdiepte|
-|Casualties|Slachtoffers|
-|Damage|Schade|
-|Flooding|Plaatgebonden overstromingskans|
-|Affected_people |Getroffenen|
+|Waterdiepte|Waterdepth|
+|Slachtoffers|Casualties|
+|Schade|Damage|
+|Overstroming|Flooding|
+|Plaatsgebonden overstromingskans|Location-specific flooding probability|
+|Getroffenen|Affected people|
+|Meetlocatie|Measurement location|
+|Grondsoort|Soil|
+|Grondlaag|Soil layer|
+|Waterspanningslijnen|Waternet|
+|Glijcirkel|Slip circle|
+|Stabiliteitsfactor|Stability factor|
