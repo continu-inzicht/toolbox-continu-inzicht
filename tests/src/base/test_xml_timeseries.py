@@ -35,3 +35,24 @@ def test_xml_timeseries_round_trip_preserves_moments(tmp_path, input_timezone):
         "date": "2024-11-07",
         "time": "00:00:00",
     }
+
+
+def test_xml_timeseries_ids_are_the_same_in_every_run(tmp_path):
+    """Fixed IDs per code, whatever Python's per-process string hash seed is."""
+    loads = pd.DataFrame(
+        {
+            "date_time": pd.to_datetime(["2024-11-06 22:00:00"] * 2, utc=True),
+            "measurement_location_code": ["PB-288", "PB-289"],
+            "parameter_code": "H.meting",
+            "value": [-2.145, -2.148],
+            "unit": "m",
+        }
+    )
+    config = {"abs_path": tmp_path / "timeseries.xml"}
+    output_xml_timeseries(config, loads)
+
+    df = input_xml_timeseries(config)
+
+    ids = df.groupby("measurement_location_code")["measurement_location_id"].first()
+    assert ids.to_dict() == {"PB-288": 7015217, "PB-289": 652071}
+    assert df["parameter_id"].unique().tolist() == [9211616]
