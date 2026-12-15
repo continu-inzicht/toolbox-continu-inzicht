@@ -91,25 +91,30 @@ def main():
 
     # ### Kies een resultaat op locatie en tijd
 
-    stix_files = data_adapter.input("damlive_results")
-    stix = stix_files.select("PU0013_87074-1_DWP001", "2024-11-06T07:00:00")
+    df_stix = data_adapter.input("damlive_results")
+    df_selected = df_stix[
+        (df_stix["location"] == "PU0013_87074-1_DWP001")
+        & (df_stix["timestamp"] == "2024-11-06T07:00:00")
+    ]
+    data_adapter.set_dataframe_adapter(
+        "damlive_selected", df_selected, if_not_exist="create"
+    )
 
     stix_to_tables = DamLiveStixToTables(data_adapter=data_adapter)
-    with data_adapter.temporary_adapter_config(
-        "damlive_results", {"path": str(stix.path)}
-    ):
-        stix_to_tables.run(
-            input=["damlive_results", "colors"],
-            output=["merge_soil", "merge_waternet", "merge_calculations"],
-        )
+    stix_to_tables.run(
+        input=["damlive_selected", "colors"],
+        output=["merge_soil", "merge_waternet", "merge_calculations"],
+    )
+    location = stix_to_tables.stix.metadata.location
+    timestamp = stix_to_tables.stix.metadata.timestamp
 
     # ### Koppel de stabiliteitsfactor uit de uitvoer van DamLive
     # DamLive gebruikt UTC+1 in de bestandsnaam; de toolbox leest de uitvoer als UTC.
 
     df_output = data_adapter.input("damlive_output")
-    moment = pd.Timestamp(stix.timestamp, tz=DAMLIVE_TIMEZONE)
+    moment = pd.Timestamp(timestamp, tz=DAMLIVE_TIMEZONE)
     df_corresponding_output = df_output[
-        (df_output["measurement_location_code"] == stix.location)
+        (df_output["measurement_location_code"] == location)
         & (df_output["date_time"] == moment)
     ]
     sf = df_corresponding_output.set_index("parameter_code").loc[
@@ -120,9 +125,7 @@ def main():
 
     stage_id = stix_to_tables.df_merged_soils["stage_id"].iloc[0]
     fig, ax = stix_to_tables.plot_stage(stage_id=stage_id, xlim=(0, 65), ylim=(-15, 6))
-    ax.set_title(
-        f"{stix.location} - {stix.timestamp} - StabilityInsideFactor: {sf:.3f}"
-    )
+    ax.set_title(f"{location} - {timestamp} - StabilityInsideFactor: {sf:.3f}")
 
     # ## Schrijf de schematisatie naar de Continu Inzicht database
     # measurement_location_ids geeft per DamLive-locatie het meetlocatie-ID.
