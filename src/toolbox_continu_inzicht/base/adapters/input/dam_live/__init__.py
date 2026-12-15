@@ -1,2 +1,1 @@
-# Import from `dam_live.stix` directly: it needs d-geolib, which this package must
-# not load on import.
+from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import *  # noqa: F403

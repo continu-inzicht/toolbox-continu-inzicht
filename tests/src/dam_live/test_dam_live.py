@@ -1,5 +1,7 @@
 """`DamLiveStixToTables(Multiple)` on DamLive result `.stix` files, checked against the test oracle."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -50,19 +52,49 @@ def setup_data_adapter(rootdir: Path) -> DataAdapter:
     return DataAdapter(config)
 
 
-def stix_to_tables(data_adapter: DataAdapter, stix: Path | str) -> DamLiveStixToTables:
-    """Run `DamLiveStixToTables` with the `.stix` input pointed at `stix`."""
+@contextmanager
+def stix_input(
+    data_adapter: DataAdapter, stix: pd.DataFrame | Path | str
+) -> Iterator[str]:
+    """Name of a `.stix` input: a selected row in memory, or a path to read."""
+    if isinstance(stix, pd.DataFrame):
+        data_adapter.set_dataframe_adapter("stix_selected", stix, if_not_exist="create")
+        yield "stix_selected"
+    else:
+        with data_adapter.temporary_adapter_config(
+            "damlive_results", {"path": str(stix)}
+        ):
+            yield "damlive_results"
+
+
+def stix_to_tables(
+    data_adapter: DataAdapter,
+    stix: pd.DataFrame | Path | str,
+    output: list[str] = OUTPUTS,
+) -> DamLiveStixToTables:
+    """Run `DamLiveStixToTables` on `stix`: a selected row, or a path."""
     tables = DamLiveStixToTables(data_adapter=data_adapter)
-    with data_adapter.temporary_adapter_config("damlive_results", {"path": str(stix)}):
-        tables.run(input=["damlive_results", "colors"], output=OUTPUTS)
+    with stix_input(data_adapter, stix) as name:
+        tables.run(input=[name, "colors"], output=output)
     return tables
 
 
-def result_file(data_adapter: DataAdapter, location: str, timestamp: str) -> Path:
-    """The DamLive result `.stix` in CALC for `location` and `timestamp`."""
+def damlive_result(
+    data_adapter: DataAdapter, location: str, timestamp: str
+) -> pd.DataFrame:
+    """The row of the DamLive result in CALC for `location` and `timestamp`."""
     with data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}):
-        stix_files = data_adapter.input("damlive_results")
-    return stix_files.select(location, timestamp).path
+        df = data_adapter.input("damlive_results")
+    chosen = df[
+        (df["location"] == location) & (df["timestamp"] == pd.Timestamp(timestamp))
+    ]
+    assert len(chosen) == 1
+    return chosen
+
+
+def stix_path(result: pd.DataFrame) -> Path:
+    """Path of a selected result, for the test oracle."""
+    return Path(result["stix_path"].iloc[0])
 
 
 def normalised(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
@@ -74,10 +106,9 @@ def normalised(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
 @pytest.mark.parametrize(("location", "timestamp"), RESULTS)
 def test_tables_match_original_implementation(run_damlive_dir, location, timestamp):
     data_adapter = setup_data_adapter(run_damlive_dir)
-    tables = stix_to_tables(
-        data_adapter, result_file(data_adapter, location, timestamp)
-    )
-    expected = expected_tables(tables.stix.path)
+    result = damlive_result(data_adapter, location, timestamp)
+    tables = stix_to_tables(data_adapter, result)
+    expected = expected_tables(stix_path(result))
 
     pd.testing.assert_frame_equal(
         normalised(tables.df_merged_soils, ["stage_id", "layer_id"]),
@@ -94,7 +125,7 @@ def test_tables_match_original_implementation(run_damlive_dir, location, timesta
         normalised(expected["merged_calculations"], calculations_order),
     )
     # UpliftVan: one row per circle
-    n_circles = 2 if tables.stix.calculation_model == "UpliftVan" else 1
+    n_circles = 2 if tables.stix.metadata.calculation_model == "UpliftVan" else 1
     assert len(tables.df_merged_calculations) == n_circles
 
 
@@ -103,10 +134,9 @@ def test_database_tables_match_original_with_corrections(
     run_damlive_dir, location, timestamp
 ):
     data_adapter = setup_data_adapter(run_damlive_dir)
-    tables = stix_to_tables(
-        data_adapter, result_file(data_adapter, location, timestamp)
-    )
-    expected = expected_tables(tables.stix.path)
+    result = damlive_result(data_adapter, location, timestamp)
+    tables = stix_to_tables(data_adapter, result)
+    expected = expected_tables(stix_path(result))
 
     # datetime is DamLive's calculation moment (UTC+1) in epoch milliseconds
     soil = tables.create_df_damlive_soil()
@@ -134,7 +164,7 @@ def test_database_tables_match_original_with_corrections(
 def test_soil_table_names_the_damlive_location(run_damlive_dir):
     data_adapter = setup_data_adapter(run_damlive_dir)
     location, timestamp = RESULTS[2]
-    stix_to_tables(data_adapter, result_file(data_adapter, location, timestamp))
+    stix_to_tables(data_adapter, damlive_result(data_adapter, location, timestamp))
 
     soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
     assert soil["location"].unique().tolist() == ["PU0021_87074-1_DWP002"]
@@ -172,14 +202,14 @@ def damlive_soil_database_adapter(run_damlive_dir, monkeypatch):
     return data_adapter
 
 
-def write_soil_to_database(data_adapter: DataAdapter, tables, stix_path) -> list:
-    """Run `tables` with the database outputs; the rows passed to each `to_sql`."""
+def write_soil_to_database(data_adapter: DataAdapter, tables, stix) -> list:
+    """Run `tables` on `stix` with the database outputs; the rows passed to each `to_sql`."""
     with (
-        data_adapter.temporary_adapter_config("damlive_results", {"path": stix_path}),
+        stix_input(data_adapter, stix) as name,
         patch("sqlalchemy.create_engine"),
         patch.object(pd.DataFrame, "to_sql", autospec=True) as to_sql,
     ):
-        tables.run(input=["damlive_results", "colors"], output=OUTPUTS)
+        tables.run(input=[name, "colors"], output=OUTPUTS)
     assert to_sql.call_args_list[0].kwargs["name"] == "data_damlive_soil"
     return [call.args[0] for call in to_sql.call_args_list]
 
@@ -188,10 +218,10 @@ def test_damlive_soil_database_output_maps_the_location_to_its_station(
     damlive_soil_database_adapter,
 ):
     data_adapter = damlive_soil_database_adapter
-    stix_path = result_file(data_adapter, *RESULTS[2])
+    result = damlive_result(data_adapter, *RESULTS[2])
     tables = DamLiveStixToTables(data_adapter=data_adapter)
 
-    rows = write_soil_to_database(data_adapter, tables, stix_path)[0]
+    rows = write_soil_to_database(data_adapter, tables, result)[0]
 
     assert "location" not in rows
     assert rows["measuringstationid"].unique().tolist() == [38]
@@ -208,13 +238,13 @@ def test_unmapped_location_writes_no_output(
     del config["measurement_location_ids"]["PU0021_87074-1_DWP002"]
     if multiple:
         tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
-        stix_path = CALC
+        stix = CALC
     else:
         tables = DamLiveStixToTables(data_adapter=data_adapter)
-        stix_path = result_file(data_adapter, *RESULTS[2])
+        stix = damlive_result(data_adapter, *RESULTS[2])
 
     with pytest.raises(KeyError, match="PU0021_87074-1_DWP002"):
-        write_soil_to_database(data_adapter, tables, stix_path)
+        write_soil_to_database(data_adapter, tables, stix)
     assert not (run_damlive_dir / "hidden_merged_soil.csv").exists()
 
 
@@ -274,12 +304,12 @@ def test_damlive_soil_database_output_requires_ids_for_every_location(
 def test_damlive_soil_database_output_requires_a_damlive_location(
     damlive_soil_database_adapter, missing
 ):
-    # a .stix whose name doesn't follow DamLive's naming has no location;
-    # read back from a csv, the missing location is NaN
+    # a .stix without a location in the stix input, such as a name outside DamLive's
+    # naming; read back from a csv, the missing location is NaN
     soil = pd.DataFrame({"location": [missing], "itemid": [1]})
 
     with patch("sqlalchemy.create_engine") as create_engine:
-        with pytest.raises(ValueError, match="naamgeving van DamLive"):
+        with pytest.raises(ValueError, match="stix-input heeft geen `location`"):
             damlive_soil_database_adapter.output("damlive_soil", soil)
     create_engine.assert_not_called()
 
@@ -307,20 +337,16 @@ def test_damlive_soil_database_output_puts_configured_ids_first(
     }
 
 
-def test_datetime_falls_back_to_now_without_damlive_timestamp(run_damlive_dir):
-    # a single DamLive result under a name without DamLive metadata
-    damlive = next((run_damlive_dir / CALC).rglob("*_result.stix"))
-    renamed = run_damlive_dir / "renamed_result.stix"
-    renamed.write_bytes(damlive.read_bytes())
+def test_database_tables_need_a_damlive_timestamp(run_damlive_dir):
+    """Soil rows can only be linked to DamLive's output on location and time."""
+    # the stix input gives the location but not the time
     data_adapter = setup_data_adapter(run_damlive_dir)
+    result = damlive_result(data_adapter, *RESULTS[0])
+    result = result.assign(stix_name="object-1", timestamp=pd.NaT)
 
-    before = datetime.now().timestamp() * 1000
-    tables = stix_to_tables(data_adapter, renamed)
-    after = datetime.now().timestamp() * 1000
-
-    assert tables.stix.timestamp is None
-    soil = tables.create_df_damlive_soil()
-    assert soil["datetime"].between(before, after).all()
+    with pytest.raises(ValueError, match="(?s)object-1.*timestamp"):
+        stix_to_tables(data_adapter, result)
+    assert not list(run_damlive_dir.glob("hidden_*.csv"))
 
 
 def test_folder_with_several_files_points_to_multiple(run_damlive_dir):
@@ -336,7 +362,7 @@ def test_plot_stage_draws_soils_waterlines_and_slip_surface(
 ):
     data_adapter = setup_data_adapter(run_damlive_dir)
     tables = stix_to_tables(
-        data_adapter, result_file(data_adapter, location, timestamp)
+        data_adapter, damlive_result(data_adapter, location, timestamp)
     )
     stage_id = tables.df_merged_soils["stage_id"].iloc[0]
 
@@ -347,7 +373,7 @@ def test_plot_stage_draws_soils_waterlines_and_slip_surface(
     assert len(ax.patches) == len(tables.df_merged_soils)
     slip_lines = [line for line in ax.lines if line.get_color() == "red"]
     # Bishop: one arc; UpliftVan: two arcs and the tangent between them
-    upliftvan = tables.stix.calculation_model == "UpliftVan"
+    upliftvan = tables.stix.metadata.calculation_model == "UpliftVan"
     assert len(slip_lines) == (3 if upliftvan else 1)
     plt.close(fig)
 
@@ -406,7 +432,7 @@ def test_several_stages_and_calculations(run_damlive_dir, tmp_path):
     model.serialize(stix)
 
     data_adapter = setup_data_adapter(run_damlive_dir)
-    tables = stix_to_tables(data_adapter, stix)
+    tables = stix_to_tables(data_adapter, stix, OUTPUTS[:3])
 
     # one set of soil polygons per stage, each layer with the soil of its own stage
     soils = tables.df_merged_soils
@@ -459,7 +485,7 @@ def test_model_without_calculations(run_damlive_dir, tmp_path):
     model.serialize(stix)
 
     data_adapter = setup_data_adapter(run_damlive_dir)
-    tables = stix_to_tables(data_adapter, stix)
+    tables = stix_to_tables(data_adapter, stix, OUTPUTS[:3])
 
     assert len(tables.df_merged_soils) == 2
     assert len(tables.df_merged_waternet) == 2
@@ -488,7 +514,7 @@ def test_multiple_concatenates_every_file_with_identifying_columns(run_damlive_d
     multiple = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
     with data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}):
         multiple.run(input=["damlive_results", "colors"], output=OUTPUTS)
-        stix_files = data_adapter.input("damlive_results")
+        df_stix = data_adapter.input("damlive_results")
     # read the database tables now: the single runs below write the same outputs
     df_damlive_soil = pd.read_csv(
         run_damlive_dir / "hidden_damlive_soil.csv", index_col=0
@@ -504,21 +530,23 @@ def test_multiple_concatenates_every_file_with_identifying_columns(run_damlive_d
     }
     for df in tables.values():
         assert list(df.columns[:5]) == IDENTIFYING_COLUMNS
-        assert set(df["stix_name"]) == set(stix_files)
+        assert set(df["stix_name"]) == set(df_stix["stix_name"])
 
     soil_rows = 0
     damlive_soil_rows = 0
-    for name in stix_files:
-        stix = stix_files[name]
-        single = stix_to_tables(data_adapter, stix.path)
+    for name in df_stix["stix_name"]:
+        single = stix_to_tables(data_adapter, df_stix[df_stix["stix_name"] == name])
+        stix = single.stix
         soil_rows += len(single.df_merged_soils)
         damlive_soil_rows += len(single.create_df_damlive_soil())
         for attribute, df in tables.items():
             df_file = df[df["stix_name"] == name]
-            assert (df_file["location"] == stix.location).all()
-            assert (df_file["timestamp"] == stix.timestamp).all()
-            assert (df_file["step"] == stix.step).all()
-            assert (df_file["calculation_model"] == stix.calculation_model).all()
+            assert (df_file["location"] == stix.metadata.location).all()
+            assert (df_file["timestamp"] == stix.metadata.timestamp).all()
+            assert (df_file["step"] == stix.metadata.step).all()
+            assert (
+                df_file["calculation_model"] == stix.metadata.calculation_model
+            ).all()
             pd.testing.assert_frame_equal(
                 df_file.drop(columns=IDENTIFYING_COLUMNS).reset_index(drop=True),
                 getattr(single, attribute).reset_index(drop=True),
@@ -589,18 +617,16 @@ def test_multiple_keeps_same_named_results_from_both_model_folders(run_damlive_d
 
 def test_multiple_on_one_file_equals_single_plus_identifying_columns(run_damlive_dir):
     data_adapter = setup_data_adapter(run_damlive_dir)
-    stix_path = result_file(
-        data_adapter, "PU0013_87074-1_DWP001", "2024-11-06T08:00:00"
+    path = stix_path(
+        damlive_result(data_adapter, "PU0013_87074-1_DWP001", "2024-11-06T08:00:00")
     )
 
     multiple = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
-    with data_adapter.temporary_adapter_config(
-        "damlive_results", {"path": str(stix_path)}
-    ):
+    with data_adapter.temporary_adapter_config("damlive_results", {"path": str(path)}):
         multiple.run(input=["damlive_results", "colors"], output=OUTPUTS[:3])
-    single = stix_to_tables(data_adapter, stix_path)
+    single = stix_to_tables(data_adapter, path)
 
-    assert (multiple.df_merged_soils["stix_name"] == stix_path.stem).all()
+    assert (multiple.df_merged_soils["stix_name"] == path.stem).all()
     pd.testing.assert_frame_equal(
         multiple.df_merged_soils.drop(columns=IDENTIFYING_COLUMNS),
         single.df_merged_soils,

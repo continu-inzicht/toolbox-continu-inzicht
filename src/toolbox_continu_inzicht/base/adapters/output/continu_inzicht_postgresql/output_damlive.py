@@ -50,7 +50,7 @@ def output_ci_postgresql_damlive_soil(
     krijgt voor alle rijen `parameter_id`. Beide komen uit de uitvoerconfiguratie.
     Het verwachte DataFrame (``df``) heeft de volgende kolommen:
 
-    - location           : str    – DamLive-locatie uit de bestandsnaam
+    - location           : str    – DamLive-locatie uit de stix-input
     - itemid             : int64  – uniek laag-ID (= layer_id uit geometries)
     - layername          : str    – naam van de grondsoort (uit soils.name)
     - soils.color        : str    – leeg laten (None / NaN)
@@ -144,9 +144,9 @@ def output_ci_postgresql_damlive_soil(
         )
     if df["location"].isna().any():
         raise ValueError(
-            "Grondlaagrijen zonder DamLive-locatie: de naam van het `.stix` bestand "
-            "volgt de naamgeving van DamLive niet, dus measurement_location_ids kan "
-            "er geen meetlocatie-ID aan koppelen."
+            "Grondlaagrijen zonder DamLive-locatie: de stix-input heeft geen "
+            "`location` voor dat bestand, dus measurement_location_ids kan er geen "
+            "meetlocatie-ID aan koppelen."
         )
     unknown = [loc for loc in df["location"].unique() if loc not in station_ids]
     if unknown:

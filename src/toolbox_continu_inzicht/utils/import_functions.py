@@ -18,16 +18,3 @@ def import_rasterstats():
             "Rasterio or zonalstats is not installed, use the dev pixi environment or install rasterio and rasterstats"
         )
     return zonal_stats
-
-
-def import_geolib():
-    try:
-        from geolib.models.dstability import internal
-    except ModuleNotFoundError as e:
-        if e.name != "geolib":
-            raise
-        raise ImportError(
-            "d-geolib is not installed, use the dev pixi environment "
-            "or install toolbox-continu-inzicht[dam_live]"
-        ) from e
-    return internal

@@ -46,17 +46,16 @@ def test_integration_damlive(run_damlive_dir, fake_damlive, tmp_path):
     tables_config.lees_config()
     tables_config.global_variables["rootdir"] = run_damlive_dir
     tables_adapter = DataAdapter(tables_config)
-    stix = tables_adapter.input("damlive_results").select(loc, time)
+    df_stix = tables_adapter.input("damlive_results")
+    chosen = df_stix[(df_stix["location"] == loc) & (df_stix["timestamp"] == time)]
+    tables_adapter.set_dataframe_adapter("stix_selected", chosen, if_not_exist="create")
 
     stix_to_tables = DamLiveStixToTables(data_adapter=tables_adapter)
-    with tables_adapter.temporary_adapter_config(
-        "damlive_results", {"path": str(stix.path)}
-    ):
-        stix_to_tables.run(
-            input=["damlive_results", "colors"],
-            output=["merge_soil", "merge_waternet", "merge_calculations"],
-        )
-    assert stix_to_tables.stix.step == 1
+    stix_to_tables.run(
+        input=["stix_selected", "colors"],
+        output=["merge_soil", "merge_waternet", "merge_calculations"],
+    )
+    assert stix_to_tables.stix.metadata.step == 1
 
     # en koppelen aan de uitvoer van DamLive, die in dezelfde tijdzone staat
     date_time = pd.to_datetime(df_output_damlive["date_time"]).dt.tz_convert(

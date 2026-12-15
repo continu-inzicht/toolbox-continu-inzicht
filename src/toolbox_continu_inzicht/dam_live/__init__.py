@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from toolbox_continu_inzicht.dam_live.run import UpdateDamLive
+from toolbox_continu_inzicht.dam_live.update_dam_live import UpdateDamLive
 
 if TYPE_CHECKING:
     # for type checkers and editors only; at runtime __getattr__ loads them

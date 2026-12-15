@@ -1,7 +1,7 @@
-import time
 import warnings
+from dataclasses import asdict, fields
 from datetime import timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -11,12 +11,10 @@ from pydantic.dataclasses import dataclass
 from shapely.geometry import LineString, Point, Polygon as ShapelyPolygon
 from shapely.ops import unary_union
 
-from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import (
-    StixCollection,
-    StixFile,
-)
+from toolbox_continu_inzicht.base.adapters.input.dam_live.stix import DamLiveMetadata
 from toolbox_continu_inzicht.base.base_module import ToolboxBase
 from toolbox_continu_inzicht.base.data_adapter import DataAdapter
+from toolbox_continu_inzicht.dam_live.stix_file import StixFile
 
 if TYPE_CHECKING:
     from geolib.models.dstability.internal import CalculationSettings, Scenario, Stage
@@ -67,7 +65,7 @@ class DamLiveStixToTables(ToolboxBase):
 
     Een DamLive "result" `.stix` bevat alleen de schematisatie en de glijcirkel, geen
     rekenresultaten. De stabiliteitsfactoren staan in de uitvoer van DamLive en zijn te
-    koppelen op `StixFile.location` en `StixFile.timestamp` (zie de DamLive
+    koppelen op `location` en `timestamp` in `StixFile.metadata` (zie de DamLive
     documentatie). Voor alle `.stix` bestanden van een DamLive berekening tegelijk is
     er `DamLiveStixToTablesMultiple`.
 
@@ -89,6 +87,8 @@ class DamLiveStixToTables(ToolboxBase):
         Kleur per grondsoortnaam
     water_color_map: dict[str, str]
         Kleur per waterlijnnaam
+    input_schema_stix: ClassVar[dict[str, str]]
+        Verplichte kolommen van de stix-input
     """
 
     data_adapter: DataAdapter
@@ -100,6 +100,11 @@ class DamLiveStixToTables(ToolboxBase):
     df_colors: pd.DataFrame | None = None
     soil_color_map: dict[str, str] = None
     water_color_map: dict[str, str] = None
+
+    input_schema_stix: ClassVar[dict[str, str]] = {
+        "stix_name": "text",
+        "content": "object",
+    }
 
     def run(self, input: list[str], output: list[str]) -> None:
         """
@@ -120,10 +125,18 @@ class DamLiveStixToTables(ToolboxBase):
         Raises
         ------
         UserWarning
-            Als de stix-input niet van type `damlive_stix` is, of meer dan één
-            `.stix` bestand bevat.
+            Als de stix-input meer dan één `.stix` bestand bevat.
+
+        Notes
+        -----
+        Is het `.stix` bestand niet te lezen, dan volgt een ValueError die het
+        bestand noemt. Met database-tabellen volgt ook een ValueError als de
+        stix-input geen `location` of `timestamp` heeft (zie
+        `create_df_damlive_soil`); er is dan nog niets geschreven.
         """
-        stix_files = _read_stix_input(self.data_adapter, input[0])
+        stix_files = _read_stix_files(
+            self.data_adapter.input(input[0], schema=self.input_schema_stix)
+        )
         if len(stix_files) > 1:
             raise UserWarning(
                 f"Input '{input[0]}' bevat {len(stix_files)} stix-bestanden, "
@@ -512,18 +525,27 @@ class DamLiveStixToTables(ToolboxBase):
         pd.DataFrame
             DataFrame klaar om naar data_damlive_soil te schrijven, met kolommen:
             location, itemid, layername, soils.color, datetime, index, x, y, z.
-            `location` is de DamLive-locatie uit de bestandsnaam. De
+            `location` is de DamLive-locatie uit de stix-input. De
             uitvoeradapter vervangt die door `measuringstationid` en vult
             `parameterid`, beide uit de yaml-configuratie.
+
+        Raises
+        ------
+        ValueError
+            Als de stix-input geen `location` of `timestamp` heeft: zonder die twee
+            zijn de grondlagen niet aan de uitvoer van DamLive te koppelen. De
+            melding noemt het bestand.
         """
-        # Rekenmoment van DamLive in epoch milliseconden (since 1970-01-01 UTC), zodat
-        # de tabel bij dezelfde invoer gelijk blijft. Zonder DamLive-tijd in de
-        # bestandsnaam wordt de huidige tijd gebruikt.
-        if self.stix.timestamp is not None:
-            moment = self.stix.timestamp.replace(tzinfo=DAMLIVE_TIMEZONE)
-            epoch_ms = int(moment.timestamp() * 1000)
-        else:
-            epoch_ms = int(time.time() * 1000)
+        missing = _missing_location_or_time(self.stix)
+        if missing:
+            raise ValueError(
+                f"Kan data_damlive_soil niet maken voor {self.stix.name}: de "
+                f"stix-input heeft geen {' en '.join(missing)}, dus de grondlagen zijn "
+                "niet aan de uitvoer van DamLive te koppelen."
+            )
+        # Rekenmoment van DamLive in epoch milliseconden (since 1970-01-01 UTC)
+        moment = self.stix.metadata.timestamp.replace(tzinfo=DAMLIVE_TIMEZONE)
+        epoch_ms = int(moment.timestamp() * 1000)
 
         rijen: list[dict] = []
 
@@ -538,7 +560,7 @@ class DamLiveStixToTables(ToolboxBase):
                 for punt_index, punt in enumerate(layer.Points):
                     rijen.append(
                         {
-                            "location": self.stix.location,
+                            "location": self.stix.metadata.location,
                             "itemid": int(layer.Id),  # uniek ID per laag
                             "layername": soil.Name,
                             "soils.color": None,  # leeglaten conform specificatie
@@ -626,8 +648,8 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
     Werkt zoals de andere `*Multiple` modules: per `.stix` bestand bouwt
     `DamLiveStixToTables` de tabellen, die hier onder elkaar worden gezet. Elke rij
     begint met kolommen die aangeven uit welk bestand ze komt: `stix_name` (de
-    sleutel van het bestand in de `StixCollection`) en `location`, `timestamp`,
-    `step` en `calculation_model` uit de DamLive naamgeving. Die kolommen zijn nodig omdat
+    naam van het bestand in de stix-input) en `location`, `timestamp`,
+    `step` en `calculation_model` uit de stix-input. Die kolommen zijn nodig omdat
     elke DamLive `.stix` dezelfde interne ID's gebruikt voor stages, lagen en
     berekeningen. Om één resultaat te plotten, gebruik `DamLiveStixToTables` op dat
     bestand.
@@ -644,6 +666,8 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         Rekeninstellingen per bestand en stage, één rij per glijcirkel
     df_colors: pd.DataFrame | None
         Kleuren per grondsoort en waterlijn
+    input_schema_stix: ClassVar[dict[str, str]]
+        Verplichte kolommen van de stix-input
     """
 
     data_adapter: DataAdapter
@@ -652,6 +676,11 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
     df_merged_waternet: pd.DataFrame | None = None
     df_merged_calculations: pd.DataFrame | None = None
     df_colors: pd.DataFrame | None = None
+
+    input_schema_stix: ClassVar[dict[str, str]] = {
+        "stix_name": "text",
+        "content": "object",
+    }
 
     def run(self, input: list[str], output: list[str]) -> None:
         """
@@ -679,10 +708,26 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         ValueError. De kleurentabel hangt alleen van `colors` af en wordt één keer gemaakt.
         De database-tabellen worden als eerste geschreven, zodat een fout daarin
         geen half geschreven uitvoer achterlaat.
+
+        Elk bestand van een DamLive berekening hoort een `location` en `timestamp` te
+        hebben. Ontbreekt een van beide in de stix-input, dan volgt zonder
+        database-tabellen per bestand een UserWarning, en blijven die kolommen leeg.
+        Met database-tabellen volgt een ValueError die het eerste zo'n bestand noemt
+        (zie `create_df_damlive_soil`), voordat er iets geschreven wordt.
         """
-        stix_files = _read_stix_input(self.data_adapter, input[0])
+        stix_files = _read_stix_files(
+            self.data_adapter.input(input[0], schema=self.input_schema_stix)
+        )
         self.df_colors = self.data_adapter.input(input[1])
         write_database_tables = len(output) > 3
+
+        # every file of a DamLive run should give location and time; the database
+        # tables refuse a file without them (see `create_df_damlive_soil`)
+        if not write_database_tables:
+            for name, stix in stix_files.items():
+                if missing := _missing_location_or_time(stix):
+                    msg = f"{name}: geen {' en '.join(missing)} in de stix-input"
+                    warnings.warn(msg, UserWarning)
 
         soils = []
         waternets = []
@@ -698,13 +743,7 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
             )
             tables.build_tables()
             # which file each row comes from: the internal IDs repeat across files
-            identifying = {
-                "stix_name": name,
-                "location": tables.stix.location,
-                "timestamp": tables.stix.timestamp,
-                "step": tables.stix.step,
-                "calculation_model": tables.stix.calculation_model,
-            }
+            identifying = {"stix_name": name, **asdict(tables.stix.metadata)}
             soils.append(_prepend(tables.df_merged_soils, identifying))
             waternets.append(_prepend(tables.df_merged_waternet, identifying))
             calculations.append(_prepend(tables.df_merged_calculations, identifying))
@@ -726,6 +765,75 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         self.data_adapter.output(output[0], self.df_merged_soils)
         self.data_adapter.output(output[1], self.df_merged_waternet)
         self.data_adapter.output(output[2], self.df_merged_calculations)
+
+
+def _read_stix_files(df: pd.DataFrame) -> dict[str, StixFile]:
+    """
+    Lees elke rij van de stix-input in als een `StixFile`.
+
+    Parameters
+    ----------
+    df: pd.DataFrame
+        De stix-input, één rij per `.stix` bestand, met de kolommen van
+        `input_schema_stix`:
+
+        - `stix_name`: de naam van het bestand, uniek en niet leeg.
+        - `content`: de inhoud van het `.stix` bestand, als bytes.
+
+        Optionele kolommen:
+
+        - `stix_path`: waar het bestand vandaan komt; alleen voor foutmeldingen.
+        - `location`, `timestamp`, `step` en `calculation_model`: de metadata van
+          DamLive (zie `DamLiveMetadata`). Een lege cel telt als niet gegeven.
+
+    Returns
+    -------
+    dict[str, StixFile]
+        De ingelezen bestanden, per `stix_name`.
+
+    Raises
+    ------
+    ValueError
+        Als een `stix_name` leeg of dubbel is, of een bestand niet te lezen is.
+    """
+    names = df["stix_name"].fillna("").astype(str).str.strip()
+    unnamed = df.index[names == ""].tolist()
+    if unnamed:
+        raise ValueError(f"Stix-input heeft rijen zonder stix_name: {unnamed}")
+    duplicates = df["stix_name"][df["stix_name"].duplicated()].unique()
+    if len(duplicates):
+        raise ValueError(
+            f"Dubbele stix_name in stix-input: {', '.join(map(str, duplicates))}"
+        )
+
+    stix_files = {}
+    for row in df.to_dict("records"):
+        metadata = {
+            field.name: row[field.name]
+            for field in fields(DamLiveMetadata)
+            if field.name in row and not pd.isna(row[field.name])
+        }
+        # pydantic keeps a pandas Timestamp as it is; make it a plain datetime.
+        # Other values, such as text, are left to pydantic's validation.
+        if isinstance(metadata.get("timestamp"), pd.Timestamp):
+            metadata["timestamp"] = metadata["timestamp"].to_pydatetime()
+        name = row["stix_name"]
+        try:
+            stix_files[name] = StixFile.from_bytes(name, row["content"], **metadata)
+        except ValueError as e:
+            if pd.isna(row.get("stix_path")):
+                raise
+            raise ValueError(f"{e}\nPad: {row['stix_path']}") from e
+    return stix_files
+
+
+def _missing_location_or_time(stix: StixFile) -> list[str]:
+    """Welke van `location` en `timestamp` de stix-input voor `stix` niet geeft."""
+    missing = []
+    for key in ["location", "timestamp"]:
+        if getattr(stix.metadata, key) is None:
+            missing.append(key)
+    return missing
 
 
 def _one_soil_table_per_moment(soil_tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
@@ -765,36 +873,6 @@ def _one_soil_table_per_moment(soil_tables: dict[str, pd.DataFrame]) -> pd.DataF
     # all tables empty: pass them on, so the soil output reports the empty table
     kept = [soil for _, soil in per_moment.values()] or list(soil_tables.values())
     return pd.concat(kept, ignore_index=True)
-
-
-def _read_stix_input(data_adapter: DataAdapter, input_name: str) -> StixCollection:
-    """
-    Leest een input van type `damlive_stix`.
-
-    Parameters
-    ----------
-    data_adapter: DataAdapter
-        Data adapter met de input
-    input_name: str
-        Naam van de DataAdapter-input
-
-    Returns
-    -------
-    StixCollection
-        De ingelezen `.stix` bestanden
-
-    Raises
-    ------
-    UserWarning
-        Als de input niet van type `damlive_stix` is.
-    """
-    stix_files = data_adapter.input(input_name)
-    if not isinstance(stix_files, StixCollection):
-        raise UserWarning(
-            f"Input '{input_name}' moet van type `damlive_stix` zijn, "
-            f"niet {type(stix_files).__name__}"
-        )
-    return stix_files
 
 
 def _prepend(df: pd.DataFrame, columns: dict) -> pd.DataFrame:
