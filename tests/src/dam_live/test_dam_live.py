@@ -145,8 +145,8 @@ def test_database_tables_match_original_with_corrections(
     )
     assert (soil["datetime"] == int(moment.timestamp() * 1000)).all()
     assert soil["datetime"].dtype == "int64"
-    # the database adapter turns location into measuringstationid and adds
-    # parameterid, both from its config
+    # the database adapter maps location to measuringstationid, keeps it as
+    # damlivelocation and adds parameterid, both IDs from its config
     pd.testing.assert_frame_equal(
         soil.drop(columns=["datetime", "location"]),
         expected["damlive_soil"].drop(columns=["measuringstationid", "parameterid"]),
@@ -263,6 +263,25 @@ def test_multiple_writes_each_location_under_its_own_station(
     assert rows["parameterid"].unique().tolist() == [205]
 
 
+def test_profiles_on_one_station_stay_apart_by_damlive_location(
+    damlive_soil_database_adapter,
+):
+    """Several DamLive profiles can share one measurement location ID."""
+    data_adapter = damlive_soil_database_adapter
+    config = data_adapter.config.data_adapters["damlive_soil"]
+    config["measurement_location_ids"]["PU0021_87074-1_DWP002"] = 37
+    tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+
+    rows = write_soil_to_database(data_adapter, tables, CALC)[0]
+
+    assert rows["measuringstationid"].unique().tolist() == [37]
+    profiles = rows.groupby("damlivelocation")["datetime"].nunique()
+    assert profiles.to_dict() == {
+        "PU0013_87074-1_DWP001": 2,
+        "PU0021_87074-1_DWP002": 2,
+    }
+
+
 @pytest.mark.parametrize(
     ("options", "error", "match"),
     [
@@ -332,6 +351,7 @@ def test_damlive_soil_database_output_puts_configured_ids_first(
     rows = to_sql.call_args.args[0]
     assert rows.to_dict("list") == {
         "measuringstationid": [37],
+        "damlivelocation": ["PU0013_87074-1_DWP001"],
         "parameterid": [205],
         "itemid": [1],
     }
@@ -588,7 +608,7 @@ def test_multiple_keeps_same_named_results_from_both_model_folders(run_damlive_d
         (f"Stability/UpliftVan/{uplift_van_later.stem}", "UpliftVan", "UpliftVan"),
     }
 
-    # data_damlive_soil tells files apart only by location and time. The two
+    # data_damlive_soil tells files apart only by DamLive location and time. The two
     # shared-name files have the same location and time, but a different geometry.
     with (
         data_adapter.temporary_adapter_config("damlive_results", {"path": CALC}),

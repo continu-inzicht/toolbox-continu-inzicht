@@ -526,8 +526,9 @@ class DamLiveStixToTables(ToolboxBase):
             DataFrame klaar om naar data_damlive_soil te schrijven, met kolommen:
             location, itemid, layername, soils.color, datetime, index, x, y, z.
             `location` is de DamLive-locatie uit de stix-input. De
-            uitvoeradapter vervangt die door `measuringstationid` en vult
-            `parameterid`, beide uit de yaml-configuratie.
+            uitvoeradapter schrijft die als `damlivelocation`, zet
+            `measuringstationid` en vult `parameterid`, beide uit de
+            yaml-configuratie.
 
         Raises
         ------
@@ -701,7 +702,7 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         Notes
         -----
         De tabel voor `data_damlive_soil` heeft een vast schema. De rijen van een
-        bestand zijn te herkennen aan `location` (in de database `measuringstationid`)
+        bestand zijn te herkennen aan `location` (in de database `damlivelocation`)
         en `datetime`. Bestanden met dezelfde locatie en hetzelfde tijdstip, zoals
         Bishop en UpliftVan van één DamLive berekening, delen hun geometrie: hun
         grondlaagrijen worden één keer geschreven. Verschillen ze toch, dan volgt een

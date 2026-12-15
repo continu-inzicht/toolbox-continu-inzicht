@@ -45,9 +45,11 @@ def output_ci_postgresql_damlive_soil(
     Schrijft grondlaagdata voor DAMlive naar de Continu Inzicht database
     (tabel: data_damlive_soil).
 
-    De adapter vervangt `location` door `measuringstationid`: het meetlocatie-ID
-    dat `measurement_location_ids` voor die DamLive-locatie geeft. `parameterid`
-    krijgt voor alle rijen `parameter_id`. Beide komen uit de uitvoerconfiguratie.
+    De adapter zet bij elke rij `measuringstationid`: het meetlocatie-ID dat
+    `measurement_location_ids` voor de DamLive-locatie (`location`) geeft. De
+    DamLive-locatie zelf komt in `damlivelocation`, zodat DamLive-profielen met
+    hetzelfde meetlocatie-ID uit elkaar te houden zijn. `parameterid` krijgt voor
+    alle rijen `parameter_id`. Beide ID's komen uit de uitvoerconfiguratie.
     Het verwachte DataFrame (``df``) heeft de volgende kolommen:
 
     - location           : str    – DamLive-locatie uit de stix-input
@@ -154,16 +156,16 @@ def output_ci_postgresql_damlive_soil(
             f"measurement_location_ids geeft geen meetlocatie-ID voor {unknown}."
         )
 
-    # the IDs first; location becomes measuringstationid, incoming IDs are replaced
-    soil_columns = [
-        c
-        for c in df.columns
-        if c not in ("location", "measuringstationid", "parameterid")
-    ]
+    # the IDs first; location gives measuringstationid and stays as damlivelocation,
+    # so profiles that share a measurement location stay apart; incoming IDs are
+    # replaced
+    id_columns = ["measuringstationid", "damlivelocation", "parameterid"]
+    soil_columns = [c for c in df.columns if c not in ("location", *id_columns)]
     df_with_ids = df[soil_columns].assign(
         measuringstationid=df["location"].map(station_ids),
+        damlivelocation=df["location"],
         parameterid=parameter_id,
-    )[["measuringstationid", "parameterid", *soil_columns]]
+    )[[*id_columns, *soil_columns]]
 
     url = (
         f"postgresql://{output_config['postgresql_user']}"
