@@ -140,12 +140,6 @@ class DamLiveStixToTables(ToolboxBase):
         ------
         UserWarning
             Als de stix-input meer dan één `.stix` bestand bevat.
-        ValueError
-            Als `input` niet twee of drie namen heeft, of `locations` voor een
-            measurement_location_code meer dan één meetlocatie-ID geeft.
-        KeyError
-            Als `locations` de DamLive-locatie niet kent; er is dan nog niets
-            geschreven.
 
         Notes
         -----
@@ -153,6 +147,11 @@ class DamLiveStixToTables(ToolboxBase):
         bestand noemt. Met database-tabellen volgt ook een ValueError als de
         stix-input geen `location` of `timestamp` heeft (zie
         `create_df_damlive_soil`); er is dan nog niets geschreven.
+
+        Heeft `input` niet twee of drie namen, of geeft `locations` voor een
+        measurement_location_code meer dan één meetlocatie-ID, dan volgt een
+        ValueError. Kent `locations` de DamLive-locatie niet, dan volgt een
+        KeyError. In beide gevallen is er nog niets geschreven.
         """
         _check_inputs(input)
         stix_files = _read_stix_files(
