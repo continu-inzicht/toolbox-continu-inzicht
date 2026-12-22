@@ -16,6 +16,12 @@ DataAdapter:
     type: csv
     path: colors.csv
 
+  # meetlocatie-ID per DamLive-locatie, voor de Continu Inzicht database.
+  # De IDs zijn voorbeeldwaarden: gebruik de IDs uit de eigen database.
+  locations:
+    type: csv
+    path: locations.csv
+
   # DamLiveStixToTables: één resultaat
   merge_soil:
     type: csv
@@ -43,15 +49,12 @@ DataAdapter:
     path: hidden_all_calculations.csv
 
   # Continu Inzicht database; verbindingsgegevens komen uit het .env bestand.
-  # De IDs zijn voorbeeldwaarden: gebruik de IDs uit de eigen database.
+  # parameter_id is een voorbeeldwaarde: gebruik het ID uit de eigen database.
   ci_database_damlive_soil:
     type: ci_postgresql_damlive_soil
     database: "continuinzicht"
     schema: "continuinzicht_hhnk_purmer_realtime"
     parameter_id: 205
-    measurement_location_ids:
-      PU0013_87074-1_DWP001: 37
-      PU0021_87074-1_DWP002: 38
 
   ci_database_damlive_soil_color:
     type: ci_postgresql_damlive_soil_color

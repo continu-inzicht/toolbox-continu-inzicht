@@ -170,6 +170,55 @@ def test_soil_table_names_the_damlive_location(run_damlive_dir):
     assert soil["location"].unique().tolist() == ["PU0021_87074-1_DWP002"]
 
 
+def set_locations(
+    data_adapter: DataAdapter, ids: dict[str, int] | list[tuple[str, int]]
+) -> str:
+    """A `locations` input: (DamLive location code, station ID) per row."""
+    rows = list(ids.items()) if isinstance(ids, dict) else ids
+    locations = pd.DataFrame(
+        {
+            "measurement_location_code": [code for code, _ in rows],
+            "measurement_location_id": pd.array([i for _, i in rows], dtype="int64"),
+        }
+    )
+    data_adapter.set_dataframe_adapter("locations", locations, if_not_exist="create")
+    return "locations"
+
+
+def test_locations_input_gives_the_soil_table_its_station_ids(run_damlive_dir):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    locations = set_locations(
+        data_adapter, {"PU0013_87074-1_DWP001": 37, "PU0021_87074-1_DWP002": 38}
+    )
+    tables = DamLiveStixToTables(data_adapter=data_adapter)
+    with stix_input(data_adapter, damlive_result(data_adapter, *RESULTS[2])) as name:
+        tables.run(input=[name, "colors", locations], output=OUTPUTS)
+
+    soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
+    assert soil.columns[:2].tolist() == ["location", "measurement_location_id"]
+    assert soil["measurement_location_id"].unique().tolist() == [38]
+
+
+def test_multiple_gives_each_location_its_station_id(run_damlive_dir):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    locations = set_locations(
+        data_adapter, {"PU0013_87074-1_DWP001": 37, "PU0021_87074-1_DWP002": 38}
+    )
+    tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+    with stix_input(data_adapter, CALC) as name:
+        tables.run(input=[name, "colors", locations], output=OUTPUTS)
+
+    soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
+    stations = soil.groupby("location")["measurement_location_id"].unique()
+    assert stations.map(list).to_dict() == {
+        "PU0013_87074-1_DWP001": [37],
+        "PU0021_87074-1_DWP002": [38],
+    }
+    # the station ID is for Continu Inzicht only; the merged tables stay as they were
+    merged = pd.read_csv(run_damlive_dir / "hidden_merged_soil.csv", index_col=0)
+    assert "measurement_location_id" not in merged
+
+
 @pytest.fixture
 def damlive_soil_database_adapter(run_damlive_dir, monkeypatch):
     data_adapter = setup_data_adapter(run_damlive_dir)
@@ -193,23 +242,23 @@ def damlive_soil_database_adapter(run_damlive_dir, monkeypatch):
             "database": "continuinzicht",
             "schema": "test",
             "parameter_id": 205,
-            "measurement_location_ids": {
-                "PU0013_87074-1_DWP001": 37,
-                "PU0021_87074-1_DWP002": 38,
-            },
         }
+    )
+    set_locations(
+        data_adapter, {"PU0013_87074-1_DWP001": 37, "PU0021_87074-1_DWP002": 38}
     )
     return data_adapter
 
 
 def write_soil_to_database(data_adapter: DataAdapter, tables, stix) -> list:
-    """Run `tables` on `stix` with the database outputs; the rows passed to each `to_sql`."""
+    """Run `tables` on `stix` and the `locations` input with the database outputs;
+    the rows passed to each `to_sql`."""
     with (
         stix_input(data_adapter, stix) as name,
         patch("sqlalchemy.create_engine"),
         patch.object(pd.DataFrame, "to_sql", autospec=True) as to_sql,
     ):
-        tables.run(input=[name, "colors"], output=OUTPUTS)
+        tables.run(input=[name, "colors", "locations"], output=OUTPUTS)
     assert to_sql.call_args_list[0].kwargs["name"] == "data_damlive_soil"
     return [call.args[0] for call in to_sql.call_args_list]
 
@@ -224,18 +273,16 @@ def test_damlive_soil_database_output_maps_the_location_to_its_station(
     rows = write_soil_to_database(data_adapter, tables, result)[0]
 
     assert "location" not in rows
+    assert "measurement_location_id" not in rows
     assert rows["measuringstationid"].unique().tolist() == [38]
     assert rows["parameterid"].unique().tolist() == [205]
     assert rows["datetime"].nunique() == 1
 
 
 @pytest.mark.parametrize("multiple", [False, True])
-def test_unmapped_location_writes_no_output(
-    run_damlive_dir, damlive_soil_database_adapter, multiple
-):
-    data_adapter = damlive_soil_database_adapter
-    config = data_adapter.config.data_adapters["damlive_soil"]
-    del config["measurement_location_ids"]["PU0021_87074-1_DWP002"]
+def test_location_missing_from_locations_writes_no_output(run_damlive_dir, multiple):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    locations = set_locations(data_adapter, {"PU0013_87074-1_DWP001": 37})
     if multiple:
         tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
         stix = CALC
@@ -243,9 +290,61 @@ def test_unmapped_location_writes_no_output(
         tables = DamLiveStixToTables(data_adapter=data_adapter)
         stix = damlive_result(data_adapter, *RESULTS[2])
 
-    with pytest.raises(KeyError, match="PU0021_87074-1_DWP002"):
-        write_soil_to_database(data_adapter, tables, stix)
-    assert not (run_damlive_dir / "hidden_merged_soil.csv").exists()
+    with stix_input(data_adapter, stix) as name:
+        with pytest.raises(KeyError, match="locations.*PU0021_87074-1_DWP002"):
+            tables.run(input=[name, "colors", locations], output=OUTPUTS)
+    assert not list(run_damlive_dir.glob("hidden_*.csv"))
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_code_with_two_station_ids_writes_no_output(run_damlive_dir, multiple):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    locations = set_locations(
+        data_adapter,
+        [
+            ("PU0013_87074-1_DWP001", 37),
+            ("PU0021_87074-1_DWP002", 38),
+            ("PU0021_87074-1_DWP002", 39),
+        ],
+    )
+    if multiple:
+        tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
+        stix = CALC
+    else:
+        tables = DamLiveStixToTables(data_adapter=data_adapter)
+        stix = damlive_result(data_adapter, *RESULTS[0])
+
+    with stix_input(data_adapter, stix) as name:
+        with pytest.raises(ValueError, match="locations.*PU0021_87074-1_DWP002"):
+            tables.run(input=[name, "colors", locations], output=OUTPUTS)
+    assert not list(run_damlive_dir.glob("hidden_*.csv"))
+
+
+def test_code_repeated_with_the_same_station_id_is_accepted(run_damlive_dir):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    locations = set_locations(
+        data_adapter,
+        [("PU0021_87074-1_DWP002", 38), ("PU0021_87074-1_DWP002", 38)],
+    )
+    tables = DamLiveStixToTables(data_adapter=data_adapter)
+    with stix_input(data_adapter, damlive_result(data_adapter, *RESULTS[2])) as name:
+        tables.run(input=[name, "colors", locations], output=OUTPUTS)
+
+    soil = pd.read_csv(run_damlive_dir / "hidden_damlive_soil.csv", index_col=0)
+    assert soil["measurement_location_id"].unique().tolist() == [38]
+
+
+@pytest.mark.parametrize(
+    "tables_class", [DamLiveStixToTables, DamLiveStixToTablesMultiple]
+)
+@pytest.mark.parametrize("extra", [[], ["colors", "locations", "colors"]])
+def test_run_takes_stix_colors_and_optional_locations(
+    run_damlive_dir, tables_class, extra
+):
+    data_adapter = setup_data_adapter(run_damlive_dir)
+    inputs = ["damlive_results"] + extra
+    with pytest.raises(ValueError, match="stix, colors.*locations"):
+        tables_class(data_adapter=data_adapter).run(input=inputs, output=OUTPUTS)
 
 
 def test_multiple_writes_each_location_under_its_own_station(
@@ -268,8 +367,9 @@ def test_profiles_on_one_station_stay_apart_by_damlive_location(
 ):
     """Several DamLive profiles can share one measurement location ID."""
     data_adapter = damlive_soil_database_adapter
-    config = data_adapter.config.data_adapters["damlive_soil"]
-    config["measurement_location_ids"]["PU0021_87074-1_DWP002"] = 37
+    set_locations(
+        data_adapter, {"PU0013_87074-1_DWP001": 37, "PU0021_87074-1_DWP002": 37}
+    )
     tables = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
 
     rows = write_soil_to_database(data_adapter, tables, CALC)[0]
@@ -285,23 +385,11 @@ def test_profiles_on_one_station_stay_apart_by_damlive_location(
 @pytest.mark.parametrize(
     ("options", "error", "match"),
     [
-        ({"measurement_location_ids": None}, KeyError, "measurement_location_ids"),
         ({"parameter_id": None}, KeyError, "parameter_id"),
         ({"parameter_id": 205.5}, ValueError, "parameter_id"),
-        ({"measurement_location_ids": 37}, ValueError, "measurement_location_ids"),
-        (
-            {"measurement_location_ids": {"PU0013_87074-1_DWP001": True}},
-            ValueError,
-            "measurement_location_ids.*PU0013_87074-1_DWP001",
-        ),
-        (
-            {"measurement_location_ids": {"PU0021_87074-1_DWP002": 38}},
-            KeyError,
-            "measurement_location_ids.*PU0013_87074-1_DWP001",
-        ),
     ],
 )
-def test_damlive_soil_database_output_requires_ids_for_every_location(
+def test_damlive_soil_database_output_requires_a_parameter_id(
     damlive_soil_database_adapter, options, error, match
 ):
     data_adapter = damlive_soil_database_adapter
@@ -311,7 +399,13 @@ def test_damlive_soil_database_output_requires_ids_for_every_location(
             del config[setting]
         else:
             config[setting] = value
-    soil = pd.DataFrame({"location": ["PU0013_87074-1_DWP001"], "itemid": [1]})
+    soil = pd.DataFrame(
+        {
+            "location": ["PU0013_87074-1_DWP001"],
+            "measurement_location_id": [37],
+            "itemid": [1],
+        }
+    )
 
     with patch("sqlalchemy.create_engine") as create_engine:
         with pytest.raises(error, match=match):
@@ -325,7 +419,9 @@ def test_damlive_soil_database_output_requires_a_damlive_location(
 ):
     # a .stix without a location in the stix input, such as a name outside DamLive's
     # naming; read back from a csv, the missing location is NaN
-    soil = pd.DataFrame({"location": [missing], "itemid": [1]})
+    soil = pd.DataFrame(
+        {"location": [missing], "measurement_location_id": [37], "itemid": [1]}
+    )
 
     with patch("sqlalchemy.create_engine") as create_engine:
         with pytest.raises(ValueError, match="stix-input heeft geen `location`"):
@@ -339,7 +435,12 @@ def test_damlive_soil_database_output_puts_configured_ids_first(
     data_adapter = damlive_soil_database_adapter
     # an incoming parameterid is replaced by the configured one
     soil = pd.DataFrame(
-        {"location": ["PU0013_87074-1_DWP001"], "parameterid": [1], "itemid": [1]}
+        {
+            "location": ["PU0013_87074-1_DWP001"],
+            "measurement_location_id": [37],
+            "parameterid": [1],
+            "itemid": [1],
+        }
     )
 
     with (
@@ -355,6 +456,18 @@ def test_damlive_soil_database_output_puts_configured_ids_first(
         "parameterid": [205],
         "itemid": [1],
     }
+
+
+def test_damlive_soil_database_output_needs_station_ids_from_locations(
+    damlive_soil_database_adapter,
+):
+    # a soil table from a run without the `locations` input
+    soil = pd.DataFrame({"location": ["PU0013_87074-1_DWP001"], "itemid": [1]})
+
+    with patch("sqlalchemy.create_engine") as create_engine:
+        with pytest.raises(KeyError, match="measurement_location_id.*locations"):
+            damlive_soil_database_adapter.output("damlive_soil", soil)
+    create_engine.assert_not_called()
 
 
 def test_database_tables_need_a_damlive_timestamp(run_damlive_dir):

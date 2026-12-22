@@ -128,11 +128,11 @@ def main():
     ax.set_title(f"{location} - {timestamp} - StabilityInsideFactor: {sf:.3f}")
 
     # ## Schrijf de schematisatie naar de Continu Inzicht database
-    # measurement_location_ids geeft per DamLive-locatie het meetlocatie-ID.
+    # De input locations geeft per DamLive-locatie het meetlocatie-ID.
 
     stix_to_tables_multiple = DamLiveStixToTablesMultiple(data_adapter=data_adapter)
     stix_to_tables_multiple.run(
-        input=["damlive_results", "colors"],
+        input=["damlive_results", "colors", "locations"],
         output=[
             "all_soil",
             "all_waternet",

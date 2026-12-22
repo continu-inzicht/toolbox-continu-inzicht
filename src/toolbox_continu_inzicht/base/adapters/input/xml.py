@@ -19,8 +19,8 @@ def _stable_id(code: str) -> int:
     #   (ook het schema daar aanpassen);
     # - maak de ID's optioneel en geef ze alleen door waar de bron ze heeft (FEWS,
     #   Waterinfo, Matroos);
-    # - laat de configuratie codes aan echte ID's koppelen, zoals
-    #   `measurement_location_ids` bij `ci_postgresql_damlive_soil`.
+    # - koppel codes aan echte ID's met een locations input, zoals de input
+    #   `locations` van `DamLiveStixToTables`.
     return int(hashlib.sha256(code.encode("utf-8")).hexdigest(), 16) % 10**7
 
 

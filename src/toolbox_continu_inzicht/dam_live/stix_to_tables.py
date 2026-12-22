@@ -55,6 +55,11 @@ MERGED_CALCULATIONS_COLUMNS = STAGE_COLUMNS + [
     "circle_center_z",
     "circle_radius",
 ]
+# Required columns of the optional `locations` input, as in the load modules
+LOCATIONS_SCHEMA = {
+    "measurement_location_code": "object",
+    "measurement_location_id": "int64",
+}
 
 
 @dataclass(config={"arbitrary_types_allowed": True})
@@ -83,12 +88,16 @@ class DamLiveStixToTables(ToolboxBase):
         Rekeninstellingen per stage, één rij per glijcirkel
     df_colors: pd.DataFrame | None
         Kleuren per grondsoort en waterlijn
+    df_locations: pd.DataFrame | None
+        Meetlocatie-ID per DamLive-locatie, uit de optionele input locations
     soil_color_map: dict[str, str]
         Kleur per grondsoortnaam
     water_color_map: dict[str, str]
         Kleur per waterlijnnaam
     input_schema_stix: ClassVar[dict[str, str]]
         Verplichte kolommen van de stix-input
+    input_schema_locations: ClassVar[dict[str, str]]
+        Verplichte kolommen van de input locations
     """
 
     data_adapter: DataAdapter
@@ -98,6 +107,7 @@ class DamLiveStixToTables(ToolboxBase):
     df_merged_waternet: pd.DataFrame | None = None
     df_merged_calculations: pd.DataFrame | None = None
     df_colors: pd.DataFrame | None = None
+    df_locations: pd.DataFrame | None = None
     soil_color_map: dict[str, str] = None
     water_color_map: dict[str, str] = None
 
@@ -105,6 +115,7 @@ class DamLiveStixToTables(ToolboxBase):
         "stix_name": "text",
         "content": "object",
     }
+    input_schema_locations: ClassVar[dict[str, str]] = LOCATIONS_SCHEMA
 
     def run(self, input: list[str], output: list[str]) -> None:
         """
@@ -114,9 +125,12 @@ class DamLiveStixToTables(ToolboxBase):
         Parameters
         ----------
         input: list[str]
-            Namen van DataAdapter-inputs: [stix, colors]. `stix` is van type
-            `damlive_stix` en wijst naar één `.stix` bestand, `colors` is een tabel
-            met de kolommen type, name en color.
+            Namen van DataAdapter-inputs: [stix, colors], optioneel gevolgd door
+            locations. `stix` is van type `damlive_stix` en wijst naar één `.stix`
+            bestand, `colors` is een tabel met de kolommen type, name en color.
+            `locations` is een tabel met de kolommen measurement_location_code (de
+            DamLive-locatie) en measurement_location_id; nodig voor de
+            database-uitvoer van damlive_soil.
         output: list[str]
             Namen van DataAdapter-outputs: [merged_soils, merged_waternet,
             merged_calculations], optioneel gevolgd door [damlive_soil,
@@ -126,6 +140,12 @@ class DamLiveStixToTables(ToolboxBase):
         ------
         UserWarning
             Als de stix-input meer dan één `.stix` bestand bevat.
+        ValueError
+            Als `input` niet twee of drie namen heeft, of `locations` voor een
+            measurement_location_code meer dan één meetlocatie-ID geeft.
+        KeyError
+            Als `locations` de DamLive-locatie niet kent; er is dan nog niets
+            geschreven.
 
         Notes
         -----
@@ -134,6 +154,7 @@ class DamLiveStixToTables(ToolboxBase):
         stix-input geen `location` of `timestamp` heeft (zie
         `create_df_damlive_soil`); er is dan nog niets geschreven.
         """
+        _check_inputs(input)
         stix_files = _read_stix_files(
             self.data_adapter.input(input[0], schema=self.input_schema_stix)
         )
@@ -146,6 +167,10 @@ class DamLiveStixToTables(ToolboxBase):
             )
         self.stix = stix_files[next(iter(stix_files))]
         self.df_colors = self.data_adapter.input(input[1])
+        if len(input) == 3:
+            self.df_locations = _read_locations(
+                self.data_adapter.input(input[2], schema=self.input_schema_locations)
+            )
         self.build_tables()
 
         # the database tables first: their adapters check the most configuration,
@@ -524,11 +549,12 @@ class DamLiveStixToTables(ToolboxBase):
         -------
         pd.DataFrame
             DataFrame klaar om naar data_damlive_soil te schrijven, met kolommen:
-            location, itemid, layername, soils.color, datetime, index, x, y, z.
-            `location` is de DamLive-locatie uit de stix-input. De
-            uitvoeradapter schrijft die als `damlivelocation`, zet
-            `measuringstationid` en vult `parameterid`, beide uit de
-            yaml-configuratie.
+            location, measurement_location_id (alleen met de input locations),
+            itemid, layername, soils.color, datetime, index, x, y, z.
+            `location` is de DamLive-locatie uit de stix-input,
+            `measurement_location_id` het meetlocatie-ID dat `locations` daarvoor
+            geeft. De database-uitvoeradapter schrijft ze als `damlivelocation` en
+            `measuringstationid`, en vult `parameterid` uit de yaml-configuratie.
 
         Raises
         ------
@@ -536,6 +562,8 @@ class DamLiveStixToTables(ToolboxBase):
             Als de stix-input geen `location` of `timestamp` heeft: zonder die twee
             zijn de grondlagen niet aan de uitvoer van DamLive te koppelen. De
             melding noemt het bestand.
+        KeyError
+            Als de input locations de DamLive-locatie niet kent.
         """
         missing = _missing_location_or_time(self.stix)
         if missing:
@@ -574,6 +602,19 @@ class DamLiveStixToTables(ToolboxBase):
                     )
 
         df_soil = pd.DataFrame(rijen)
+
+        if self.df_locations is not None and not df_soil.empty:
+            location = self.stix.metadata.location
+            station_ids = self.df_locations.set_index("measurement_location_code")[
+                "measurement_location_id"
+            ]
+            if location not in station_ids:
+                raise KeyError(
+                    f"De input locations heeft geen measurement_location_code "
+                    f"{location!r} ({self.stix.name}), dus geen meetlocatie-ID voor "
+                    "deze DamLive-locatie."
+                )
+            df_soil.insert(1, "measurement_location_id", station_ids[location])
 
         # Zorg voor het juiste kolomtype
         if not df_soil.empty:
@@ -667,8 +708,12 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         Rekeninstellingen per bestand en stage, één rij per glijcirkel
     df_colors: pd.DataFrame | None
         Kleuren per grondsoort en waterlijn
+    df_locations: pd.DataFrame | None
+        Meetlocatie-ID per DamLive-locatie, uit de optionele input locations
     input_schema_stix: ClassVar[dict[str, str]]
         Verplichte kolommen van de stix-input
+    input_schema_locations: ClassVar[dict[str, str]]
+        Verplichte kolommen van de input locations
     """
 
     data_adapter: DataAdapter
@@ -677,11 +722,13 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
     df_merged_waternet: pd.DataFrame | None = None
     df_merged_calculations: pd.DataFrame | None = None
     df_colors: pd.DataFrame | None = None
+    df_locations: pd.DataFrame | None = None
 
     input_schema_stix: ClassVar[dict[str, str]] = {
         "stix_name": "text",
         "content": "object",
     }
+    input_schema_locations: ClassVar[dict[str, str]] = LOCATIONS_SCHEMA
 
     def run(self, input: list[str], output: list[str]) -> None:
         """
@@ -691,9 +738,12 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         Parameters
         ----------
         input: list[str]
-            Namen van DataAdapter-inputs: [stix, colors]. `stix` is van type
-            `damlive_stix` en wijst naar een map of naar één `.stix` bestand,
-            `colors` is een tabel met de kolommen type, name en color.
+            Namen van DataAdapter-inputs: [stix, colors], optioneel gevolgd door
+            locations. `stix` is van type `damlive_stix` en wijst naar een map of
+            naar één `.stix` bestand, `colors` is een tabel met de kolommen type,
+            name en color. `locations` is een tabel met de kolommen
+            measurement_location_code (de DamLive-locatie) en
+            measurement_location_id; nodig voor de database-uitvoer van damlive_soil.
         output: list[str]
             Namen van DataAdapter-outputs: [merged_soils, merged_waternet,
             merged_calculations], optioneel gevolgd door [damlive_soil,
@@ -715,11 +765,21 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
         database-tabellen per bestand een UserWarning, en blijven die kolommen leeg.
         Met database-tabellen volgt een ValueError die het eerste zo'n bestand noemt
         (zie `create_df_damlive_soil`), voordat er iets geschreven wordt.
+
+        Met de input locations krijgt de tabel voor `data_damlive_soil` per rij het
+        meetlocatie-ID van de DamLive-locatie. Een locatie die `locations` niet kent
+        geeft een KeyError, een measurement_location_code met meer dan één
+        meetlocatie-ID een ValueError; beide voordat er iets geschreven wordt.
         """
+        _check_inputs(input)
         stix_files = _read_stix_files(
             self.data_adapter.input(input[0], schema=self.input_schema_stix)
         )
         self.df_colors = self.data_adapter.input(input[1])
+        if len(input) == 3:
+            self.df_locations = _read_locations(
+                self.data_adapter.input(input[2], schema=self.input_schema_locations)
+            )
         write_database_tables = len(output) > 3
 
         # every file of a DamLive run should give location and time; the database
@@ -741,6 +801,7 @@ class DamLiveStixToTablesMultiple(ToolboxBase):
                 data_adapter=self.data_adapter,
                 stix=stix_files[name],
                 df_colors=self.df_colors,
+                df_locations=self.df_locations,
             )
             tables.build_tables()
             # which file each row comes from: the internal IDs repeat across files
@@ -826,6 +887,47 @@ def _read_stix_files(df: pd.DataFrame) -> dict[str, StixFile]:
                 raise
             raise ValueError(f"{e}\nPad: {row['stix_path']}") from e
     return stix_files
+
+
+def _check_inputs(input: list[str]) -> None:
+    """Controleer dat `input` [stix, colors] is, optioneel gevolgd door locations."""
+    if len(input) not in (2, 3):
+        raise ValueError(
+            f"Verwacht als input [stix, colors] of [stix, colors, locations], "
+            f"niet {input}."
+        )
+
+
+def _read_locations(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    De input locations, met één rij per `measurement_location_code`.
+
+    Parameters
+    ----------
+    df: pd.DataFrame
+        De input locations, met de kolommen `measurement_location_code` (de
+        DamLive-locatie) en `measurement_location_id` (het meetlocatie-ID). Andere
+        kolommen worden genegeerd.
+
+    Returns
+    -------
+    pd.DataFrame
+        De twee kolommen, zonder herhaalde rijen.
+
+    Raises
+    ------
+    ValueError
+        Als een `measurement_location_code` meer dan één meetlocatie-ID heeft.
+    """
+    df = df[list(LOCATIONS_SCHEMA)].drop_duplicates()
+    codes = df["measurement_location_code"]
+    conflicting = codes[codes.duplicated()].unique()
+    if len(conflicting):
+        raise ValueError(
+            "De input locations geeft meer dan één measurement_location_id voor "
+            f"{', '.join(map(str, conflicting))}."
+        )
+    return df
 
 
 def _missing_location_or_time(stix: StixFile) -> list[str]:
